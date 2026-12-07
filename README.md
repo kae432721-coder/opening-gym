@@ -7,7 +7,7 @@ Learn chess openings with spaced repetition, review your games the way Chess.com
 Two parts:
 
 - **`docs/`** – the Opening Gym web app (plain HTML and JavaScript, no build step). It lives in `docs/` so GitHub Pages can serve it straight from the `main` branch.
-- **`python/`** – Chess Scout (`scoutv8.py`), a command-line companion that studies Chess.com and Lichess profiles and exports decks the web app can import.
+- **`python/`** – Chess Scout (`scoutv8.py`), a command-line companion that studies Chess.com and Lichess profiles, checks every move of your games with Stockfish (mistakes, missed tactics, endgames, clock, openings, practice plan, puzzles from your games), and exports decks the web app can import.
 
 ## Web app features
 
@@ -95,22 +95,49 @@ Rough speed on a 2-core test machine with one engine (a normal laptop runs up to
 
 ## Chess Scout (Python)
 
-`python/scoutv8.py` is a single file with no dependencies beyond the standard library. It runs in a terminal or in Spyder.
+`python/scoutv8.py` is a single file with no dependencies beyond the standard library. It runs in a terminal or in Spyder (press F5 for the menu).
 
 ```bash
 cd python
 python scoutv8.py              # menu
 python scoutv8.py profile anshulyadav10 --site chesscom
+python scoutv8.py analyse anshulyadav10 --last 100     # Stockfish checks every move
+python scoutv8.py puzzles                              # train the puzzles made from your games
 python scoutv8.py export yourname   # JSON the web app imports on "My games"
 ```
 
+### Full game analysis (menu option 2)
+
+Chess Scout asks how many of your recent games to check, and whether to take the last N of any kind, the last N of each time control, or one time control only. Stockfish then checks every move you played. Games analysed before are remembered, so a second run only checks new games, and Ctrl+C stops at any time without losing finished games. The report is printed and saved as an HTML file, split into bullet, blitz, rapid, classical, daily and all games together:
+
+- **Summary:** score, accuracy (Lichess formula), blunders, mistakes and missed wins per game, how many winning positions you won, and the move where your first mistake usually comes.
+- **Phases:** accuracy and mistakes per 10 moves in the opening, middlegame and endgame.
+- **Tactics you missed:** forks, pins, skewers, discovered attacks, free pieces, removing the defender, quiet moves, back-rank and smothered mates, mates in N. Each idea has a count per time control, examples from your games and the matching Lichess puzzle theme.
+- **How your mistakes happen:** hanging pieces, ignored threats, allowed mates, walking into forks or pins, and positional slips. It also shows how many of them came when you were low on time.
+- **Endgames:** each kind you reached (pawn, rook, bishop, knight, bishop against knight, rook + minor, queen), with your score, how often you won the winning ones and saved the losing ones, and your mistakes per 10 moves. The weak ones come with study tips and links.
+- **Clock:** seconds per move by phase, how often you get low, how much more you blunder when you do, instant blunders, and games lost on time in good positions.
+- **Converting and defending:** the share of winning positions you won and losing ones you saved, and the biggest chances that got away.
+- **Openings:** your winning chances after the opening, opening accuracy, the openings to study first, and opening mistakes you repeat (same position, same move), with the better move.
+- **More patterns:** accuracy by colour and by opponent strength, against Chess.com's own review, by month, and your best games.
+- **Practice plan:** a short ordered to-do list built from all of the above.
+
+Every missed tactic and every blunder where a safe move existed becomes a **puzzle from your own games**. Train them with spaced repetition in the terminal (menu option 3, `python scoutv8.py puzzles`), or save them as a PGN file and import it into a Lichess Study, where each puzzle becomes a chapter.
+
+**Stockfish** is free. If it isn't on your computer, Chess Scout offers to download the latest official build from GitHub for you. It picks the fastest version your processor can run, and you can also set the path yourself in Settings. Without Stockfish a small built-in checker is used: it is slow (about 10-20 seconds a game) and only finds short tactics. On a 4-core laptop, Standard depth checks roughly 100 games in 4-6 minutes.
+
+### Lichess token
+
 The Lichess opening explorer needs a personal Lichess token: set the `LICHESS_TOKEN` environment variable or run `python scoutv8.py token`. The token is saved in your home folder (`~/.chess_scout/`), never in this repository.
+
+### Building and testing
 
 `scoutv8.py` is generated from `python/parts/` with `python build.py`. Edit the parts, rebuild, and run the tests from inside `python/`:
 
 ```bash
 cd python && for t in tests/t_*.py; do python "$t"; done
 ```
+
+The game-analysis tests use a real Stockfish when they find one (set `STOCKFISH_PATH` to point at it); otherwise they use the built-in checker. `tests/sf_games.json` holds 40 human-like test games (low-skill Stockfish against itself, made with `tests/make_sf_games.py`).
 
 ## Tests
 
