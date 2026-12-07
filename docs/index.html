@@ -32,8 +32,9 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 .brand{font-weight:800;font-size:20px;letter-spacing:-.01em;color:#fff;text-decoration:none;display:flex;align-items:center;gap:8px}
 .brand i{font-style:normal;font-family:"Noto Sans Symbols 2",serif;font-size:24px}
 .nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
-.nav a{color:#e6f1ea;text-decoration:none;padding:8px 10px;border-radius:8px;font-weight:600;font-size:15px;white-space:nowrap}
-@media(max-width:1320px){.nav a{padding:8px 8px;font-size:14.5px}.stat .lbl{display:none}}
+.nav a{color:#e6f1ea;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:650;font-size:16px;white-space:nowrap}
+.nav a.gear{display:inline-flex;align-items:center;gap:6px;margin-left:auto}.nav a.gear svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+@media(max-width:1100px){.stat .lbl{display:none}.nav a.gear .gl{display:none}}
 .nav a[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
 .nav a:focus-visible,.btn:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .stat{display:flex;align-items:center;gap:10px;font-size:14px}
@@ -51,7 +52,7 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 <header class="top">
   <a class="brand" href="#today"><i aria-hidden="true">&#9822;&#xFE0E;</i> Opening Gym</a>
   <nav class="nav" aria-label="Sections">
-    <a href="#today">Today</a><a href="#courses">Courses</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#review">Review</a><a href="#puzzles">Puzzles</a><a href="#analysis">Analysis</a><a href="#progress">Progress</a><a href="#prefs">Settings</a>
+    <a href="#today">Home</a><a href="#courses">Openings</a><a href="#games">My games</a><a href="#puzzles">Puzzles</a><a href="#analysis">Analysis</a><a href="#prefs" class="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="gl">Settings</span></a>
   </nav>
   <div class="stat"><button class="job-pill" id="job-pill" data-act="job-pill" hidden title="Background analysis - click to see it"><i aria-hidden="true"></i><span></span></button><div class="ring" id="ring" title="Daily goal"><span id="ring-n">0/20</span></div><div title="Day streak"><span class="flame" id="streak">0</span><span class="lbl"> day streak</span></div></div>
 </header>
@@ -136,32 +137,41 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 </style>
 <section id="v-today" class="view">
   <style>
-  #t-startbox{margin-bottom:22px}#t-startbox h3{margin-bottom:6px}
-  .start{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
-  .start li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 10px;align-items:start;background:var(--soft);border-radius:12px;padding:12px}
-  .start li .btn{grid-column:2;justify-self:start;margin-top:4px}
-  .start .ck{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--panel);border:2px solid var(--green);color:var(--green)}
-  .start li.done .ck{background:var(--green);color:light-dark(#fff,#0f1512)}.start li.done{opacity:.75}
-  .start small{display:block;color:var(--mute);font-size:13.5px}
+  .pagehead{margin:0 0 16px}.pagehead h2{margin:0 0 4px}.pagehead p{margin:0;color:var(--mute)}
+  .homegrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+  .todo{list-style:none;padding:0;margin:4px 0 0}
+  .todo li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+  .todo li:last-child{border-bottom:0}.todo li.done{opacity:.6}
+  .todo .ti{position:relative;width:44px;height:44px;border-radius:12px;background:var(--soft)}.todo .ti .pc{inset:5px;filter:none}
+  .todo b{display:block;font-size:17px}.todo small{color:var(--mute);font-size:14px}
+  .guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .gcard{background:var(--soft);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+  .gcard h4{margin:0;font-size:17px}.gcard ul{margin:0 0 8px;padding-left:18px;font-size:14.5px;line-height:1.5}.gcard .btn{margin-top:auto;align-self:flex-start}
+  #progress .kpi{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 14px}
+  @media(max-width:900px){.homegrid{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:520px){.todo li{grid-template-columns:minmax(0,1fr) auto}.todo .ti{display:none}}
   </style>
-  <div class="panel" id="t-startbox" hidden><div class="row" style="justify-content:space-between;margin:0"><h3>Get started</h3><button class="btn ghost sm" data-act="start-hide">Hide</button></div><ol class="start" id="t-start-list"></ol></div>
-  <div class="hero">
-    <div><div id="tboard" class="board" aria-label="Preview board"></div><p class="cap" id="t-preview"></p><p class="small">Click the board to start practising.</p></div>
-    <div>
-      <h2>Train your openings, a few minutes a day</h2>
-      <p id="t-msg"></p>
-      <div class="nums"><div><b id="t-due">0</b><span>to review</span></div><div><b id="t-new">0</b><span>new today</span></div><div><b id="t-streak">0</b><span>day streak</span></div></div>
-      <button class="btn go" id="t-start">Start practice</button>
-      <p class="small" id="t-goal"></p>
-      <div class="panel" style="margin-top:18px"><h3>Name that opening</h3><p id="t-quiz"></p><a class="btn ghost" href="#quiz">Play today's quiz</a></div>
+  <div class="pagehead"><h2 id="t-hello">Your chess training</h2><p id="t-sub">Openings, your own games and puzzles in one place.</p></div>
+  <div class="homegrid">
+    <div class="panel"><h3>Today</h3><ul class="todo" id="t-todo"></ul></div>
+    <div class="panel" id="progress"><h3>Your progress</h3>
+      <div class="kpi" id="g-kpi"></div>
+      <h4>Practice calendar</h4><div class="heat" id="t-heat"></div><p class="small">Each square is a day; darker means more moves practised.</p>
+      <details><summary>More: last 30 days, coming up, toughest moves</summary>
+        <h4>Last 30 days</h4><div class="bars" id="g-bars" role="img" aria-label="Moves practised per day"></div><p class="small" id="g-bars-cap"></p>
+        <h4>Coming up</h4><ul class="fc" id="g-fc"></ul><p class="small">Reviews due each day if you keep up.</p>
+        <h4>Courses</h4><ul class="clist" id="g-courses"></ul><p class="small" id="g-total"></p>
+        <h4>Your toughest moves</h4><ul class="plain" id="g-tough"></ul><button class="btn ghost" id="g-tough-btn" data-act="tough">Practise these now</button>
+      </details>
     </div>
   </div>
-  <div class="cols">
-    <div class="panel"><h3>Your daily courses</h3><ul class="clist" id="t-courses"></ul><p class="row"><a class="btn ghost sm" href="#courses">All courses</a></p></div>
-    <div class="panel" id="t-ootd"></div>
-    <div class="panel" id="t-pz"></div>
-    <div class="panel"><h3>Practice calendar</h3><div class="heat" id="t-heat"></div><p class="small">Each square is a day; darker means more moves practised.</p></div>
-  </div>
+  <div class="panel"><h3>What you can do here</h3><p class="small">Everything lives in one of these four places (Settings is the gear at the top).</p>
+    <div class="guide">
+      <div class="gcard"><h4>Openings</h4><ul><li>Ready-made courses, or build one for any opening from the Lichess opening database</li><li>Openings recommended for your games and your rating</li><li>Spaced-repetition practice, line drills, daily quiz</li></ul><a class="btn ghost sm" href="#courses">Go to Openings</a></div>
+      <div class="gcard"><h4>My games</h4><ul><li>Get your Chess.com or Lichess games by username</li><li>Stockfish checks every move: accuracy, blunders, brilliant moves</li><li>Your style, results, mistakes and opening tree</li></ul><a class="btn ghost sm" href="#games">Go to My games</a></div>
+      <div class="gcard"><h4>Puzzles</h4><ul><li>Rated puzzles from Lichess, sorted by theme</li><li>Puzzle Rush: 3 minutes, 5 minutes, survival</li><li>Your own blunders and missed wins as puzzles</li></ul><a class="btn ghost sm" href="#puzzles">Go to Puzzles</a></div>
+      <div class="gcard"><h4>Analysis</h4><ul><li>Move pieces freely; engine lines, evaluation bar and threats</li><li>Play Stockfish at 10 levels, then review the game</li><li>Load any FEN or PGN</li></ul><a class="btn ghost sm" href="#analysis">Go to Analysis</a></div>
+    </div></div>
 </section>
 
 <!-- COURSES -->
@@ -183,10 +193,28 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .card footer{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 </style>
 <section id="v-courses" class="view" hidden>
-  <h2>Courses</h2>
-  <p>Pick one course for White and one for Black, add them to your daily practice, and the trainer brings back each move just before you'd forget it.</p>
-  <div class="filters" id="c-filter"><button data-f="all">All</button><button data-f="w">White</button><button data-f="b">Black</button><button data-f="pack">Gambits and traps</button><button data-f="mine">Yours</button><input type="search" id="c-search" placeholder="Search openings, e.g. Stafford" aria-label="Search courses"></div>
-  <div class="grid" id="c-list"></div>
+  <style>
+  .osearch{display:flex;gap:10px;margin:0 0 16px}.osearch input{flex:1;font-size:17px;min-height:50px;padding:10px 16px;border-radius:12px}
+  .res-list{list-style:none;padding:0;margin:6px 0 0}.res-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .res-list li:last-child{border:0}.res-list small{display:block;color:var(--mute);font-size:13.5px}
+  .mine-list{list-style:none;padding:0;margin:6px 0 10px}.mine-list li{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(80px,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .mine-list small{color:var(--mute);white-space:nowrap}
+  .rec{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:8px}
+  .rec .card{padding:14px}.rec .why{font-size:14px;color:var(--mute)}
+  .card.click{cursor:pointer}.card.click:hover{border-color:var(--green)}
+  .badge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:color-mix(in srgb,var(--green) 18%,var(--panel));color:var(--green)}
+  .head-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  </style>
+  <div class="pagehead"><h2>Openings</h2><p>Learn openings move by move: each move comes back just before you'd forget it. Search any opening; if there is no ready-made course, one is built for you from the Lichess opening database.</p></div>
+  <div class="osearch"><input type="search" id="c-search" placeholder="Find any opening: Vienna, Caro-Kann, Stafford, London..." aria-label="Find an opening" autocomplete="off"></div>
+  <div class="panel" id="c-results" hidden></div>
+  <div id="c-home">
+    <div class="panel" id="c-mine"></div>
+    <div class="panel" id="c-recs"></div>
+    <div class="head-row"><h3 style="margin:0">All courses</h3><div class="filters" id="c-filter" style="margin:8px 0"><button data-f="all">All</button><button data-f="w">White</button><button data-f="b">Black</button><button data-f="pack">Gambits and traps</button><button data-f="mine">Built for you</button></div></div>
+    <div class="grid" id="c-list"></div>
+    <div class="cols"><div class="panel" id="t-ootd"></div><div class="panel"><h3>Name that opening</h3><p id="t-quiz"></p><a class="btn ghost" href="#quiz">Play today's quiz</a></div></div>
+  </div>
 </section>
 
 <!-- ONE COURSE -->
@@ -202,16 +230,17 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .moves .mv.mine{font-weight:700}.moves .mv.cur{background:var(--accent);color:#fff}
 .comment{min-height:3.2em;padding:12px 14px;background:var(--soft);border-radius:12px;margin:10px 0}
 .stepper{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.btn.ic{min-width:52px;padding-inline:12px;display:inline-grid;place-items:center}.btn.ic svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
-@media(max-width:860px){.study{grid-template-columns:minmax(0,1fr)}}
+.btn.icb{min-width:52px;padding-inline:12px;display:inline-grid;place-items:center}.btn.icb svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.study:has(.rv-boardwrap:not(.nobar)){grid-template-columns:minmax(0,calc(var(--fit,600px) + 32px)) minmax(280px,1fr)}
+@media(max-width:860px){.study,.study:has(.rv-boardwrap:not(.nobar)){grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-course" class="view" hidden>
-  <p id="co-missing" class="empty" hidden>Course not found. <a href="#courses">All courses</a></p>
+  <p id="co-missing" class="empty" hidden>Course not found. <a href="#courses">Back to Openings</a></p>
   <div id="co-body">
     <div class="study">
       <div>
-        <div id="cboard" class="board" aria-label="Study board"></div>
-        <div class="row stepper"><button class="btn ghost ic" data-act="step" data-d="-99" aria-label="Start of line" title="Start of line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><span class="small" id="co-step"></span></div>
+        <div class="rv-boardwrap nobar"><div class="evalbar" id="co-bar" hidden><i></i><span></span></div><div id="cboard" class="board" aria-label="Study board"></div></div>
+        <div class="row stepper"><button class="btn ghost icb" data-act="step" data-d="-99" aria-label="Start of line" title="Start of line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost icb" data-act="step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn icb" data-act="step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><span class="small" id="co-step"></span></div>
         <p class="small">Play the next move of the line yourself on the board, or move something else to explore your own idea.</p>
       </div>
       <div>
@@ -219,6 +248,7 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
         <h3 id="co-title"></h3>
         <div class="moves" id="co-moves"></div>
         <p class="comment" id="co-comment"></p>
+        <div id="co-engout"></div>
         <div class="row"><button class="btn" data-act="drill">Drill this line</button></div>
         <h4>Lines in this course</h4>
         <ul class="lines" id="co-lines"></ul>
@@ -231,8 +261,8 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 <!-- PRACTICE -->
 <style>
 .play{display:grid;grid-template-columns:minmax(0,var(--fit,600px)) minmax(320px,1fr);gap:clamp(16px,2.4vw,30px);align-items:start;justify-content:start}
-.side{align-self:stretch;display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.side>*{margin-top:0}.side .crumb{margin:0 0 8px}.side-title{font-size:clamp(20px,2vw,24px);margin:0 0 6px;line-height:1.2}
+.pside{align-self:stretch;display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.pside>*{margin-top:0}.pside .crumb{margin:0 0 8px}.side-title{font-size:clamp(20px,2vw,24px);margin:0 0 6px;line-height:1.2}
 .bnav{margin-top:auto;padding-top:14px;display:grid;grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:6px;align-items:center}
 .bnav button{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
 .bnav button:hover:not(:disabled){border-color:var(--green)}.bnav button:disabled{opacity:.35;cursor:default}
@@ -247,12 +277,12 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .fb .why{font-size:15px;margin-top:6px}
 .coach{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;font-size:15px}
 .coach::after{content:"AI explanation - may contain mistakes.";display:block;font-size:12px;color:var(--mute);margin-top:6px}
-@media(max-width:860px){.play{grid-template-columns:minmax(0,1fr)}.play>.board{justify-self:center}.side{align-self:auto}.side .bnav{order:-1;margin:0 0 10px;padding-top:0}}
+@media(max-width:860px){.play{grid-template-columns:minmax(0,1fr)}.play>.board{justify-self:center}.pside{align-self:auto}.pside .bnav{order:-1;margin:0 0 10px;padding-top:0}}
 </style>
 <section id="v-practice" class="view" hidden>
   <div class="play">
     <div id="board" class="board" tabindex="0" aria-label="Practice board: drag or click a piece, then its square. Left and right arrows step through the moves so far. Tab to the board to move pieces with the keyboard."></div>
-    <div class="side">
+    <div class="pside">
       <h2 id="p-title" class="side-title">Practice</h2>
       <div id="p-side" aria-live="polite"></div>
       <div class="bnav" id="p-nav" role="group" aria-label="Moves so far"></div>
@@ -272,33 +302,57 @@ progress{width:100%;height:10px}
 @media(max-width:760px){.imp{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-games" class="view" hidden>
-  <h2>My games</h2>
-  <p>See what you really play and where you lose points, then train it. Everything is worked out here in your browser.</p>
+  <style>
+  .getbar{display:grid;grid-template-columns:auto minmax(160px,1fr) auto auto;gap:10px;align-items:center}
+  .getbar input{width:100%}
+  .more-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:10px}
+  #gm-paste{width:100%;min-height:140px;margin-top:0}
+  .gm-an{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .gm-an small{display:block;color:var(--mute)}.gm-an .row{margin:0;align-items:center}
+  .tabbar{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:4px 0 16px;overflow-x:auto;scrollbar-width:none}
+  .tabbar button{font:inherit;font-weight:700;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:10px 14px;color:var(--mute);cursor:pointer;white-space:nowrap}
+  .tabbar button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
+  @media(max-width:480px){.tabbar button{padding:10px 9px}}
+  @media(max-width:760px){.getbar{grid-template-columns:minmax(0,1fr) auto}.getbar .seg{grid-column:1/-1}.more-add{grid-template-columns:minmax(0,1fr)}}
+  </style>
+  <div class="pagehead"><h2>My games</h2><p>Get your games, let Stockfish check every move, and see where you win and lose points. Everything runs in your browser.</p></div>
   <div class="panel">
-    <div class="imp">
-      <div>
-        <h3>1. Get your games</h3>
-        <div class="seg" id="gm-site" role="group" aria-label="Site"><button data-act="gm-site" data-s="chesscom">Chess.com</button><button data-act="gm-site" data-s="lichess">Lichess</button></div>
-        <label class="small" for="gm-user">Your username on that site</label>
-        <input type="text" id="gm-user" autocomplete="off" spellcheck="false" style="width:100%" placeholder="e.g. anshulyadav10">
-        <div class="row"><label class="small" for="gm-n" style="align-self:center">Games</label><select id="gm-n"><option value="100">last 100</option><option value="300" selected>last 300</option><option value="1000">last 1000</option></select><button class="btn" id="gm-fetch" data-act="gm-fetch">Get my games</button></div>
-        <div id="gm-fetchst" aria-live="polite"></div>
-        <details><summary class="small">Other ways to add games</summary><ul class="plain small">
+    <div class="getbar"><div class="seg" id="gm-site" role="group" aria-label="Site"><button data-act="gm-site" data-s="chesscom">Chess.com</button><button data-act="gm-site" data-s="lichess">Lichess</button></div><input type="text" id="gm-user" autocomplete="off" spellcheck="false" style="width:100%" placeholder="e.g. anshulyadav10"><select id="gm-n"><option value="100">last 100</option><option value="300" selected>last 300</option><option value="1000">last 1000</option></select><button class="btn" id="gm-fetch" data-act="gm-fetch">Get my games</button></div>
+    <div id="gm-fetchst" aria-live="polite"></div>
+    <details id="gm-more"><summary class="small">Other ways: drop a PGN file, paste games, or import from Chess Scout</summary>
+      <div class="more-add"><div><div class="drop" id="gm-drop"><p>Drag PGN or JSON files here, or</p><input type="file" id="gm-file" accept=".pgn,.txt,.json" multiple aria-label="Choose game files"></div><div><ul class="plain small">
           <li><b>Chess.com:</b> open your profile's game archive and use the download button to save a PGN file.</li>
           <li><b>Lichess:</b> on your profile choose "Export games" to download a PGN file.</li>
-          <li><b>Chess Scout (scoutv8.py):</b> run <code>python scoutv8.py export yourname</code> and drop the JSON file on the right.</li>
-        </ul><p class="small">The username box also tells the app which player is you inside a file you drop in.</p></details>
-      </div>
-      <div>
-        <h3>2. Drop it here</h3>
-        <div class="drop" id="gm-drop"><p>Drag PGN or JSON files here, or</p><input type="file" id="gm-file" accept=".pgn,.txt,.json" multiple aria-label="Choose game files"></div>
-        <textarea id="gm-paste" placeholder="...or paste PGN text here" aria-label="Paste PGN" style="margin-top:10px"></textarea>
-        <div class="row"><button class="btn" id="gm-go">Analyse pasted games</button></div>
-        <progress id="gm-prog" max="1" value="0" hidden></progress>
-      </div>
+          <li><b>Chess Scout (scoutv8.py):</b> run <code>python scoutv8.py export yourname</code> and drop the JSON file in the box.</li>
+        </ul><p class="small">The username box also tells the app which player is you inside a file you drop in.</p></div></div>
+      <div><textarea id="gm-paste" placeholder="...or paste PGN text here" aria-label="Paste PGN" style="margin-top:10px"></textarea><div class="row"><button class="btn ghost" id="gm-go">Add pasted games</button></div><details><summary class="small">Review one game without adding it</summary><textarea id="rv-paste" placeholder="[White &quot;...&quot;] ... 1. e4 e5 2. Nf3 ..." aria-label="Game PGN"></textarea><div class="row"><button class="btn" data-act="rv-paste">Review this game</button></div></details></div></div>
+      <progress id="gm-prog" max="1" value="0" hidden></progress>
+    </details>
+  </div>
+  <div class="panel gm-an" id="gm-an" hidden>
+    <div><b id="gm-an-n"></b><small>Stockfish checks every move: accuracy, blunders, missed wins and brilliant moves. It runs in the background while you use the app.</small></div>
+    <div class="row"><select id="rv-n" aria-label="Which games to analyse"><option value="all">All games</option><option value="10">Latest 10</option><option value="25">Latest 25</option><option value="50">Latest 50</option><option value="5">Latest 5</option></select>
+      <span class="seg" id="rv-str" role="group" aria-label="Analysis strength"><button data-act="rv-strength" data-s="fast" title="Quickest">Fast</button><button data-act="rv-strength" data-s="standard" title="Best balance">Standard</button><button data-act="rv-strength" data-s="deep" title="Slowest, finds the most">Deep</button></span>
+      <button class="btn" id="rv-all" data-act="rv-scan">Analyse</button></div>
+    <div id="rv-scanst" style="flex-basis:100%"></div>
+  </div>
+  <div class="tabbar" id="gm-tabs" role="tablist" hidden><button data-act="gm-tab" data-t="overview" role="tab">Overview</button><button data-act="gm-tab" data-t="games" role="tab">Games</button><button data-act="gm-tab" data-t="mistakes" role="tab">Mistakes</button><button data-act="gm-tab" data-t="tree" role="tab">Opening tree</button></div>
+  <div data-gt="overview">
+    <div class="kpi" id="rv-kpi"></div>
+    <div class="panel" id="rv-insights" hidden><h3>Insights from your reviewed games</h3><p class="small">Your average accuracy split different ways. Bars run from 0 to 100%.</p><div class="ins-grid" id="rv-ins"></div></div>
+    <div class="panel" id="rv-trendbox" hidden><h3>Your accuracy over time</h3><p class="small">One point per reviewed game, oldest on the left. Hover or use the arrow keys for each game.</p><div id="rv-trend" class="lcw"></div><p class="small" id="rv-trend-n"></p><details><summary class="small">Show as a table</summary><div class="scroll" id="rv-trend-t"></div></details></div>
+    <div id="gm-out"></div>
+  </div>
+  <div data-gt="mistakes" hidden>
+    <div class="cols" style="margin-top:0">
+      <div class="panel"><h3>Your key moments</h3>
+        <div class="filters" id="rv-filt"><button data-act="rv-filter" data-f="blunder">Blunders<small></small></button><button data-act="rv-filter" data-f="mistake">Mistakes<small></small></button><button data-act="rv-filter" data-f="miss">Misses<small></small></button><button data-act="rv-filter" data-f="great">Great<small></small></button><button data-act="rv-filter" data-f="brilliant">Brilliant<small></small></button></div>
+        <ul class="moments" id="rv-moments"></ul></div>
+      <div><div class="panel"><h3>Where you go wrong</h3><div id="rv-phase"></div></div>
+        <div class="panel"><h3>Practise them</h3><p id="rv-mist" class="small"></p><button class="btn" id="rv-practise" data-act="rv-practise" hidden>Puzzles from my games</button></div></div>
     </div>
   </div>
-  <div id="gm-out"></div>
+  <div data-gt="tree" hidden>
   <section class="panel" id="gm-explore" hidden>
     <style>
     .xp{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:24px;align-items:start}
@@ -315,6 +369,8 @@ progress{width:100%;height:10px}
       <div><p class="mv" id="xp-path"></p><p class="small" id="xp-sum"></p><div class="xrow" style="cursor:default;font-size:13px;color:var(--mute)"><span>Move</span><span class="nm">Games</span><span>Won / drawn / lost</span><span class="sc">Score</span></div><ul class="xrows" id="xp-rows"></ul></div>
     </div>
   </section>
+  </div>
+  <div data-gt="games" hidden>
   <section class="panel" id="gm-list" hidden>
     <div class="row" style="justify-content:space-between;align-items:center;margin:0"><h3 style="margin:0">All your games</h3><small id="gl-count" class="small"></small></div>
     <div class="filters"><input type="search" id="gl-q" placeholder="Search opponent, opening or date" aria-label="Search games">
@@ -323,6 +379,8 @@ progress{width:100%;height:10px}
       <label class="chk small"><input type="checkbox" id="gl-todo"> Not analysed yet</label></div>
     <div id="gl-body"></div>
   </section>
+  <div class="panel" id="rv-others" hidden><h3>Other reviewed games</h3><p class="small">Games you reviewed from a pasted PGN or the analysis board.</p><div id="rv-list"></div></div>
+  </div>
 </section>
 
 <!-- GAME REVIEW -->
@@ -355,6 +413,15 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f3f2ec;transition:height .35s ease}
 .evalbar.flip i{top:0;bottom:auto}
 .rv-boardwrap .evalbar[hidden]{display:block!important;visibility:hidden}
+.rv-boardwrap.nobar{grid-template-columns:minmax(0,var(--fit,600px))}.rv-boardwrap.nobar .evalbar{display:none!important}
+.rvw:has(.rv-boardwrap.nobar){grid-template-columns:minmax(0,var(--fit,600px)) minmax(300px,1fr)}
+.assist{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}.assist .small{margin-right:2px}
+.assist button{font:inherit;font-size:14px;font-weight:600;min-height:36px;padding:4px 12px;border-radius:18px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.assist button[aria-pressed=true]{background:var(--soft);border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.assist button[aria-pressed=true]::before{content:"\2713  ";color:var(--green)}
+.eng-out{background:var(--soft);border-radius:12px;padding:8px 12px;margin:0 0 10px}.eng-out p{margin:4px 0}.eng-out .an-lines{margin:2px 0;padding:0}
+.eng-out .an-lines li{margin:2px 0;font-size:15px}.eng-out .an-lines b{display:inline-block;min-width:3.4em;font-variant-numeric:tabular-nums}
+.threat{color:var(--no)}.threat .small{color:var(--mute)}
 .evalbar span{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:800;writing-mode:vertical-rl;transform:rotate(180deg);padding:4px 0}
 .evalbar span.wtop{bottom:0;color:#3d3e3a}.evalbar span.btop{top:0;color:#f3f2ec}
 .evalbar.flip span.wtop{bottom:auto;top:0}.evalbar.flip span.btop{top:auto;bottom:0}
@@ -410,43 +477,11 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 @media(max-width:900px){.rvw,.rv-hubgrid{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-review" class="view" hidden>
-  <div id="rv-hub">
-    <h2>Game review</h2>
-    <p>Stockfish checks every move of your games right here in your browser: accuracy, best moves, blunders, the chances you missed, and your brilliant moves.</p>
-    <div class="rv-hubgrid">
-      <div class="panel"><h3>Review a game</h3>
-        <div id="rv-recent"></div>
-        <details><summary>Paste a game (PGN)</summary><textarea id="rv-paste" placeholder="[White &quot;...&quot;] ... 1. e4 e5 2. Nf3 ..." aria-label="Game PGN"></textarea><div class="row"><button class="btn" data-act="rv-paste">Review this game</button></div></details>
-      </div>
-      <div class="panel"><h3>Analysis strength</h3>
-        <div class="seg" id="rv-str" role="group" aria-label="Analysis strength"><button data-act="rv-strength" data-s="fast">Fast</button><button data-act="rv-strength" data-s="standard">Standard</button><button data-act="rv-strength" data-s="deep">Deep</button></div>
-        <p class="small">Fast is quickest but mislabels more moves (puzzles from Fast scans are double-checked before they count). Standard is the best balance. Deep is slowest and catches the most tactics.</p>
-        <h3 style="margin-top:18px">Analyse all your games</h3>
-        <p class="small">One click reviews every imported game, newest first, while you do something else. Progress shows at the top of every page and picks up again if you close the page.</p>
-        <div class="row"><button class="btn go" id="rv-all" data-act="all-go">Analyse all games</button></div>
-        <div class="row"><label class="small" for="rv-n" style="align-self:center">Or just the latest</label><select id="rv-n"><option>5</option><option selected>10</option><option>25</option><option>50</option></select><button class="btn ghost" data-act="rv-scan">Analyse these</button></div>
-        <div id="rv-scanst"></div>
-      </div>
-    </div>
-    <div class="kpi" id="rv-kpi"></div>
-    <div class="panel" id="rv-insights" hidden><h3>Insights from your reviewed games</h3><p class="small">Your average accuracy split different ways. Bars run from 0 to 100%.</p><div class="ins-grid" id="rv-ins"></div></div>
-    <div class="cols" style="margin-top:0">
-      <div class="panel"><h3>Your key moments</h3>
-        <div class="filters" id="rv-filt"><button data-act="rv-filter" data-f="blunder">Blunders<small></small></button><button data-act="rv-filter" data-f="mistake">Mistakes<small></small></button><button data-act="rv-filter" data-f="miss">Misses<small></small></button><button data-act="rv-filter" data-f="great">Great<small></small></button><button data-act="rv-filter" data-f="brilliant">Brilliant<small></small></button></div>
-        <ul class="moments" id="rv-moments"></ul></div>
-      <div>
-        <div class="panel"><h3>Where you go wrong</h3><div id="rv-phase"></div></div>
-        <div class="panel"><h3>Puzzles from your mistakes</h3><p id="rv-mist" class="small"></p><button class="btn" id="rv-practise" data-act="rv-practise" hidden>Open puzzles</button></div>
-      </div>
-    </div>
-    <div class="panel" id="rv-trendbox" hidden><h3>Your accuracy over time</h3><p class="small">One point per reviewed game, oldest on the left. Hover or use the arrow keys for each game.</p><div id="rv-trend" class="lcw"></div><p class="small" id="rv-trend-n"></p><details><summary class="small">Show as a table</summary><div class="scroll" id="rv-trend-t"></div></details></div>
-    <div class="panel"><h3>Reviewed games</h3><div id="rv-list"></div></div>
-  </div>
-  <div id="rv-game" hidden>
+  <div id="rv-game">
     <div class="rvw">
       <div>
         <div class="rv-boardwrap"><div class="evalbar" id="rv-bar" hidden><i></i><span></span></div><div id="rboard" class="board" tabindex="0" aria-label="Review board"></div></div>
-        <div class="row stepper"><button class="btn ghost ic" data-act="rv-step" data-d="-9999" aria-label="Start of game" title="Start of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="rv-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="rv-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost ic" data-act="rv-step" data-d="9999" aria-label="End of game" title="End of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="rv-flip">Flip</button><button class="btn ghost" data-act="rv-analyse">Analyse</button></div>
+        <div class="row stepper"><button class="btn ghost icb" data-act="rv-step" data-d="-9999" aria-label="Start of game" title="Start of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost icb" data-act="rv-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn icb" data-act="rv-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost icb" data-act="rv-step" data-d="9999" aria-label="End of game" title="End of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="rv-flip">Flip</button><button class="btn ghost" data-act="rv-analyse">Analyse</button></div>
         <p class="small">Move pieces on the board to try your own ideas; the engine tells you how they do.</p>
       </div>
       <div>
@@ -456,6 +491,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
         <div id="rv-graph"></div>
         <div id="rv-report"></div>
         <div id="rv-mv">
+          <div id="rv-engout"></div>
           <div id="rv-explain" class="rv-explain" aria-live="polite"></div>
           <div class="row" id="rv-movenav"></div>
           <div id="rv-moves" class="rv-moves"></div>
@@ -551,7 +587,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
   <div id="pz-play" hidden>
     <div class="play">
       <div id="pboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Right-click to mark squares. Left and right arrows step through the moves."></div>
-      <div class="side">
+      <div class="pside">
         <p class="crumb"><a href="#puzzles" data-act="pz-hub">&larr; All puzzles</a></p>
         <h2 id="pz-title" class="side-title">Puzzles</h2>
         <div id="pz-side" aria-live="polite"></div>
@@ -562,7 +598,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
   <div id="lp-play" hidden>
     <div class="play">
       <div id="lboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Left and right arrows step through the moves."></div>
-      <div class="side">
+      <div class="pside">
         <p class="crumb"><a href="#puzzles" data-act="lp-hub">&larr; All puzzles</a></p>
         <div id="lp-top"></div>
         <div id="lp-side" aria-live="polite"></div>
@@ -576,7 +612,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 <style>
 .an-moves{max-height:240px}
 .an-res{font-size:18px;margin:8px 0}.an-res.win b{color:var(--ok)}.an-res.loss b{color:var(--no)}
-.an-eng{background:var(--soft);border-radius:12px;padding:4px 14px 8px;margin:10px 0}
+.an-eng{margin:10px 0}
 .an-lines{list-style:none;padding:0;margin:4px 0}.an-lines li{padding:5px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.5}.an-lines li:last-child{border:0}.an-lines b{display:inline-block;min-width:3.6em;font-variant-numeric:tabular-nums}
 #an-load-t{width:100%;min-height:80px;margin-top:6px}
 .an-setup{margin-top:12px}.an-setup input[type=range]{accent-color:var(--green);min-height:32px}
@@ -586,7 +622,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
   <div class="rvw">
     <div>
       <div class="rv-boardwrap"><div class="evalbar" id="an-bar" hidden><i></i><span></span></div><div id="aboard" class="board" tabindex="0" aria-label="Analysis board: drag or click pieces for either side. Arrow keys step through the moves."></div></div>
-      <div class="row stepper"><button class="btn ghost ic" data-act="an-step" data-d="-9999" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="an-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="an-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost ic" data-act="an-step" data-d="9999" aria-label="End" title="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="an-flip">Flip</button></div>
+      <div class="row stepper"><button class="btn ghost icb" data-act="an-step" data-d="-9999" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost icb" data-act="an-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn icb" data-act="an-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost icb" data-act="an-step" data-d="9999" aria-label="End" title="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="an-flip">Flip</button></div>
       <p class="small rc-tip">Right-click squares to mark them, or right-drag to draw arrows.</p>
     </div>
     <div><h2 class="side-title">Analysis board</h2><div id="an-side" aria-live="polite"></div></div>
@@ -604,18 +640,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .fc{list-style:none;padding:0;margin:0}.fc li{display:grid;grid-template-columns:90px minmax(0,1fr) 40px;gap:10px;align-items:center;padding:5px 0}.fc b{text-align:right}
 @media(max-width:700px){.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
-<section id="v-progress" class="view" hidden>
-  <h2>Progress</h2>
-  <div class="kpi" id="g-kpi"></div>
-  <div class="cols" style="margin-top:0">
-    <div class="panel"><h3>Last 30 days</h3><div class="bars" id="g-bars" role="img" aria-label="Moves practised per day"></div><p class="small" id="g-bars-cap"></p></div>
-    <div class="panel"><h3>Coming up</h3><ul class="fc" id="g-fc"></ul><p class="small">Reviews due each day if you keep up.</p></div>
-  </div>
-  <div class="cols">
-    <div class="panel"><h3>Courses</h3><ul class="clist" id="g-courses"></ul><p class="small" id="g-total"></p></div>
-    <div class="panel"><h3>Your toughest moves</h3><ul class="plain" id="g-tough"></ul><button class="btn ghost" id="g-tough-btn" data-act="tough">Practise these now</button></div>
-  </div>
-</section>
+
 
 <!-- PREFERENCES -->
 <style>
@@ -627,6 +652,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 #s-theme button[aria-pressed=true]{border-color:var(--accent)}
 #s-theme button i{display:inline-block;width:18px;height:18px;border-radius:4px}
 #s-backup{width:100%;min-height:90px;margin-top:10px}
+.engtab{width:100%;border-collapse:collapse;font-size:14.5px}.engtab th,.engtab td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line)}.engtab th:first-child,.engtab td:first-child{text-align:left}.engtab input{width:20px;height:20px;accent-color:var(--green)}
 </style>
 <section id="v-prefs" class="view" hidden>
   <h2>Settings</h2>
@@ -641,6 +667,18 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
       <label class="chk"><input type="checkbox" id="s-sound"> Move sounds</label>
       <label class="vol" for="s-vol">Volume <input type="range" id="s-vol" min="0" max="1" step="0.05"></label>
       <div id="s-theme"><button data-act="theme" data-t="green"><i style="background:#5f8f6f"></i>Tournament</button><button data-act="theme" data-t="walnut"><i style="background:#ad7b51"></i>Walnut</button><button data-act="theme" data-t="slate"><i style="background:#7090a6"></i>Slate</button></div>
+    </div>
+    <div class="panel"><h3>Engine help</h3>
+      <p class="small">Choose where Stockfish helps you. You can also switch them with the Engine buttons next to each board. Practice and unsolved puzzles never show the engine.</p>
+      <table class="engtab"><thead><tr><th></th><th>Evaluation bar</th><th>Best lines</th><th>Threats</th></tr></thead><tbody id="s-eng"></tbody></table>
+      <p class="small">Threats: what your opponent would play if it were their move again, shown as a red arrow.</p>
+    </div>
+    <div class="panel"><h3>Lichess</h3>
+      <p class="small">Connecting Lichess lets Opening Gym ask the Lichess opening database how each opening scores at your rating, so Openings can recommend (and build) the ones that work best at your level. Nothing is posted to your account.</p>
+      <p id="s-li"></p>
+      <div class="row" id="s-li-btns"></div>
+      <details><summary class="small">Or paste a personal token</summary><p class="small">Create one at lichess.org/account/oauth/token (no permissions needed) and paste it here. It is kept only in this browser.</p>
+        <div class="row"><input type="password" id="s-li-tok" autocomplete="off" placeholder="lip_..." aria-label="Lichess token" style="flex:1"><button class="btn ghost" data-act="li-save">Save</button></div></details>
     </div>
     <div class="panel"><h3>Your data</h3>
       <p id="s-store" class="small"></p>
@@ -684,10 +722,10 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261207c"></script>
-<script src="names.js?v=20261207c"></script>
-<script src="courses.js?v=20261207c"></script>
-<script src="review.js?v=20261207c"></script>
-<script src="app.js?v=20261207c"></script>
+<script src="engine.js?v=20261207d"></script>
+<script src="names.js?v=20261207d"></script>
+<script src="courses.js?v=20261207d"></script>
+<script src="review.js?v=20261207d"></script>
+<script src="app.js?v=20261207d"></script>
 </body>
 </html>

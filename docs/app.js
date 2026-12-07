@@ -324,6 +324,7 @@
       this.anim = opts && opts.anim && last ? [last[0], last[1]] : null;
       this.marks = (opts && opts.marks) || {}; this.badge = (opts && opts.badge) || null;
       this.arrows = (opts && opts.arrows) || (opts && opts.arrow ? [{ from: opts.arrow[0], to: opts.arrow[1] }] : []);
+      this.eng = [];
       if (this.focus == null || !this.el.contains(document.activeElement)) this.focus = this.orient === "w" ? 12 : 52;
       this.render();
     }
@@ -368,10 +369,10 @@
       if (p && p.toLowerCase() === "k" && Math.abs(to - from) === 2) go(to > from ? to + 1 : to - 2, to > from ? to - 1 : to + 1);
     }
     arrowSvg() {
-      if ((!this.arrows || !this.arrows.length) && !this.ua.arrows.length) return "";
+      if ((!this.arrows || !this.arrows.length) && !(this.eng && this.eng.length) && !this.ua.arrows.length) return "";
       const pos = (sq) => { const f = sq & 7, r = sq >> 3; const x = this.orient === "w" ? f : 7 - f, y = this.orient === "w" ? 7 - r : r; return [x * 12.5 + 6.25, y * 12.5 + 6.25]; };
       const uid = this.el.id || "b";
-      const all = this.arrows.concat(this.ua.arrows.map((a) => ({ from: a[0], to: a[1], color: "rgba(244,163,0,.85)" })));
+      const all = this.arrows.concat(this.eng || [], this.ua.arrows.map((a) => ({ from: a[0], to: a[1], color: "rgba(244,163,0,.85)" })));
       const parts = all.map((a, i) => {
         const [x1, y1] = pos(a.from), [x2, y2] = pos(a.to);
         const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len;
@@ -379,6 +380,13 @@
         return `<defs><marker id="${id}" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${col}"/></marker></defs><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="2.4" stroke-linecap="round" marker-end="url(#${id})"/>`;
       });
       return `<svg class="arrow" viewBox="0 0 100 100" aria-hidden="true">${parts.join("")}</svg>`;
+    }
+    // engine arrows arrive later than the position: redraw only the arrow layer so a drag or selection isn't disturbed
+    setEng(arrows) {
+      const a = arrows || [], same = JSON.stringify(a) === JSON.stringify(this.eng || []);
+      this.eng = a; if (same) return;
+      const old = this.el.querySelector("svg.arrow"); if (old) old.remove();
+      this.el.insertAdjacentHTML("beforeend", this.arrowSvg());
     }
     own(sq) { const p = this.board.b[sq]; return p && (p === p.toUpperCase()) === this.board.white; }
     sqFromEvent(e) { const t = document.elementFromPoint(e.clientX, e.clientY); const c = t && t.closest && t.closest(".sq"); return c && this.el.contains(c) ? +c.dataset.sq : -1; }
@@ -864,9 +872,9 @@
       walk([], 0);
     }
     if (!lines.length) return null;
-    const id = "my-" + hash(an.user + an.games.length);
+    const id = "my-" + hash(an.user.toLowerCase());
     return {
-      id, custom: true, name: `My repertoire (${an.user})`, side: "w", kind: "repertoire", level: "Personal", tags: ["your games"],
+      id, custom: true, mine: true, name: `My repertoire (${an.user})`, side: "w", kind: "repertoire", level: "Personal", tags: ["your games"],
       blurb: `Your own most-played lines from ${an.games.length} games, so your usual moves become automatic.`,
       lines: lines.slice(0, 80).map((L, i) => ({ name: `${L.side === "w" ? "White" : "Black"}: ${E.numbered(L.seq.slice(0, 6))}${L.seq.length > 6 ? " ..." : ""}`, side: L.side, pgn: E.numbered(L.seq) }))
     };
@@ -952,7 +960,7 @@
       const remote = snap && snap.exists ? JSON.parse(JSON.stringify(snap.data())) : null;
       let added = 0;
       for (const g of (remote && Array.isArray(remote.list) ? remote.list : [])) if (g && g.id && !REV.list.some((x) => x.id === g.id)) { REV.list.push(g); added++; }
-      if (added) { saveReviews(); syncMistakes(); if (route === "review") renderReview(); }
+      if (added) { saveReviews(); syncMistakes(); if (route === "games") renderGames(); }
       else if (REV.list.length) flushReviews();
     } catch (e) { store.revRef = null; }
   }
@@ -1132,13 +1140,13 @@
       job.done++; job.prog = 0;
       const took = Date.now() - g0; job.perGame = job.perGame == null ? took : job.perGame * 0.8 + took * 0.2;
       jobUi();
-      if (Date.now() - HUB_T > 2500) { HUB_T = Date.now(); if (route === "review" && !RV) renderRvHub(); else if (route === "puzzles" && !PZ && !LP) renderPuzzles(); else if (route === "games") renderGames(); }
+      if (Date.now() - HUB_T > 2500) { HUB_T = Date.now(); if (route === "puzzles" && !PZ && !LP) renderPuzzles(); else if (route === "games") renderGames(); else if (route === "today") renderToday(); }
     }
     if (JOB !== job) return;
     JOB = null; if (!opts.limit) jobSave(null);
     const msg = `Analysed ${job.total} game${job.total === 1 ? "" : "s"}: ${job.mine.brilliant + job.mine.great} great or brilliant moves and ${job.mine.blunder} blunders by you.`;
     jobUi(); toast(msg); notifyDone(msg); saveReviews(true);
-    if (route === "review" && !RV) renderRvHub(); else if (route === "puzzles") renderPuzzles();
+    if (route === "games" || route === "today") render(); else if (route === "puzzles") renderPuzzles();
   }
   const scanGames = (n) => analyseAll({ limit: n });
   function pauseAll() { if (JOB && JOB.kind === "all") { cancelJob(); const s2 = jobSaved(); if (s2) jobSave(Object.assign(s2, { paused: true })); } jobUi(); render(); }
@@ -1162,9 +1170,8 @@
 
   /* --- review screen */
   function renderReview() {
-    $("#rv-hub").hidden = !!RV; $("#rv-game").hidden = !RV;
-    if (route === "review" && "review:" + !!RV !== lastScreen) { lastScreen = "review:" + !!RV; window.scrollTo(0, 0); fitBoards(); }
-    if (RV) renderRvGame(); else renderRvHub();
+    if (!RV) { if (route === "review") go("games"); return; }
+    renderRvGame();
   }
   const icon = (cls) => `<i class="ic c-${cls}" aria-hidden="true">${ICON[cls] || ""}</i>`;
   function rvProgress() {
@@ -1210,7 +1217,7 @@
   function renderRvGame() {
     const R = RV, m = R.meta, n = R.rp.moves.length, done = !!R.rv;
     const you = (c) => (m.me === c ? ' <span class="you">you</span>' : "");
-    $("#rv-head").innerHTML = `<p class="crumb"><a href="#review" data-act="rv-close">All reviews</a></p>
+    $("#rv-head").innerHTML = `<p class="crumb"><a href="#games" data-act="rv-close">My games</a></p>
       <h2 class="rv-title">${esc(m.white)}${m.wr ? ` (${m.wr})` : ""}${you("w")} <span class="vs">vs</span> ${esc(m.black)}${m.br ? ` (${m.br})` : ""}${you("b")}</h2>
       <p class="small">${[m.result && m.result !== "*" ? m.result : "", m.opening, m.date, m.speed ? m.speed[0].toUpperCase() + m.speed.slice(1) : ""].filter(Boolean).map(esc).join(" - ")}${m.link ? ` - <a href="${esc(m.link)}" target="_blank" rel="noopener">original game</a>` : ""}</p>
       ${m.me ? "" : `<p class="small">Which side were you? <button class="btn ghost sm" data-act="rv-me" data-c="w">White</button> <button class="btn ghost sm" data-act="rv-me" data-c="b">Black</button></p>`}`;
@@ -1272,6 +1279,7 @@
     const orient = R.flip ? (R.meta.me === "b" ? "w" : "b") : (R.meta.me === "b" ? "b" : "w");
     const r = done && k >= 0 ? R.rv.recs[k] : null;
     if (R.ex && !R.retry) { rvExBoard(R, orient); return; }
+    if (R.retry) assistOff("review");
     let board, last = null, opts = {}, ori = orient;
     if (R.retry && done && k >= 0) {
       ori = r.color;
@@ -1293,6 +1301,7 @@
     }
     if (R.anim) { opts.anim = true; R.anim = false; }
     RB.set(board, ori, last, opts);
+    if (!R.retry) assist("review", board, { ply: R.view === "best" && r ? k : R.ply, orient: ori, ownBar: done });
     // eval bar (White's share)
     const bar = $("#rv-bar");
     if (done) {
@@ -1301,7 +1310,7 @@
       bar.querySelector("i").style.height = wv.toFixed(1) + "%";
       const txt = R.ply === 0 ? RVW.evalText(R.ev[0] ? R.ev[0].s : "0", true) : descOf(R, k).evalAfter;
       const sp = bar.querySelector("span"); sp.textContent = txt; sp.className = wv >= 50 ? "wtop" : "btop";
-    } else bar.hidden = true;
+    } else if (!engOn("review", "bar")) bar.hidden = true;
     // explanation
     const ex = $("#rv-explain");
     if (!done) { ex.innerHTML = k >= 0 ? `<p class="small">Move ${moveNo(k)} ${esc(R.rp.moves[k].san)}</p>` : ""; return; }
@@ -1329,9 +1338,13 @@
   function rvExBoard(R, orient) {
     const ex = R.ex, opts = {};
     if (ex.anim) { opts.anim = true; ex.anim = false; }
-    const l0 = ex.res && ex.res.lines[0], b = ex.board, end = !b.moves().length;
-    if (l0 && l0.pv && l0.pv[0]) { const bm = RVW.uciMove(b, l0.pv[0]); if (bm) opts.arrows = [{ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }]; }
+    const b = ex.board, end = !b.moves().length;
     RB.interactive = !end; RB.set(b.copy(), orient, ex.last, opts);
+    // the engine always judges your own line here; the chips add best lines and threats
+    assist("review", b, { ply: ex.base + ex.sans.length, orient, ownBar: true, needEval: true, onPaint: (res) => { if (RV === R && R.ex === ex) rvExPaint(R, orient, res); } });
+  }
+  function rvExPaint(R, orient, res) {
+    const ex = R.ex, b = ex.board, end = !b.moves().length, l0 = res && res.main && res.main.lines[0];
     const bar = $("#rv-bar");
     if (l0 || end) {
       const wv = end ? (b.inCheck() ? (b.white ? 0 : 100) : 50) : (b.white ? RVW.winPct(l0) : 100 - RVW.winPct(l0));
@@ -1390,15 +1403,16 @@
   /* --- review hub */
   function renderRvScan() {
     const el = $("#rv-scanst"); if (!el) return;
-    const saved = jobSaved();
-    if (JOB && JOB.kind === "all") {
+    const saved = jobSaved(), running = JOB && JOB.kind === "all", left = lastAnalysis ? unreviewed().length : 0;
+    if (lastAnalysis) $("#gm-an-n").textContent = `${lastAnalysis.an.games.length} games from ${lastAnalysis.an.user}: ${lastAnalysis.an.games.length - left} analysed${left ? `, ${left} to go` : ""}`;
+    const ctl = $("#rv-all") && $("#rv-all").parentElement;
+    if (ctl) ctl.hidden = !lastAnalysis || running || !left;
+    $$("#rv-str button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === strength()));
+    if (running) {
       const p = (JOB.done + (JOB.prog || 0)) / JOB.total;
       el.innerHTML = `<p class="small">${esc(jobText())}. You can keep using the app or switch tabs; it carries on${window.claude ? "" : ", and picks up again if you close and reopen the page"}.</p><progress max="1" value="${p.toFixed(3)}"></progress><div class="row"><button class="btn ghost sm" data-act="all-pause">Pause</button></div>`;
-    } else {
-      const left = lastAnalysis ? unreviewed().length : 0;
-      el.innerHTML = lastAnalysis ? `<p class="small">${left ? `${left} of your ${lastAnalysis.an.games.length} imported games still to analyse${saved && saved.paused ? " (paused)" : ""}.` : `All ${lastAnalysis.an.games.length} imported games are analysed.`}</p>` : `<p class="small">Get your games on <a href="#games">My games</a> first.</p>`;
-    }
-    const ab = $("#rv-all"); if (ab) { const left = lastAnalysis ? unreviewed().length : 0; ab.hidden = !(lastAnalysis && left) || (JOB && JOB.kind === "all"); ab.textContent = saved && saved.paused ? `Continue analysing (${left} left)` : `Analyse all ${left} games`; }
+    } else el.innerHTML = lastAnalysis && left && saved && saved.paused ? `<p class="small">Paused. Press Continue to pick up where it stopped.</p>` : lastAnalysis && !left ? `<p class="small">Every game is analysed. New games you fetch are added here.</p>` : "";
+    const ab = $("#rv-all"); if (ab) ab.textContent = saved && saved.paused && left ? "Continue" : "Analyse";
   }
   function renderInsights() {
     const el = $("#rv-insights"); if (!el) return;
@@ -1419,20 +1433,14 @@
   }
   function renderRvHub() {
     renderInsights();
-    $$("#rv-str button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === strength()));
     renderRvScan();
-    // recent imported games
-    const rec = recentImported().slice(0, 12);
-    $("#rv-recent").innerHTML = rec.length ? `<ul class="glist">${rec.map((g) => {
-      const meta = metaFromImport(g), rv = findReview(gameId(meta)), opp = g.color === "w" ? g.black : g.white, a = rv && rv.acc ? rv.acc[g.color] : null;
-      return `<li><span class="res r-${g.res}">${g.res === "W" ? "Win" : g.res === "L" ? "Loss" : "Draw"}</span><span class="gi"><b>vs ${esc(opp)}${g.or ? ` (${g.or})` : ""}</b><small>${esc([g.date, sideName(g.color), familyOf(g.op)].filter(Boolean).join(" - "))}</small></span><span class="accb" title="${a != null ? "Your accuracy" : ""}">${a != null ? a.toFixed(0) + "%" : ""}</span><button class="btn ${rv ? "ghost" : ""} sm" data-act="rv-open-imp" data-id="${esc(gameId(meta))}">${rv ? "Open" : "Review"}</button></li>`;
-    }).join("")}</ul>` : `<p class="empty">No games imported yet. Add your Chess.com or Lichess games on <a href="#games">My games</a>, or paste one game below.</p>`;
     // stats over your reviewed games
     const mine = REV.list.filter((g) => g.me);
     const myMoments = [];
     mine.forEach((g) => (g.moments || []).forEach((mo) => { if (mo.color === g.me) myMoments.push({ g, mo }); }));
     const accs = mine.map((g) => g.acc && g.acc[g.me]).filter((x) => x != null);
     const cnt = (c) => myMoments.filter((x) => x.mo.cls === c).length;
+    $("#rv-kpi").hidden = !REV.list.length;
     $("#rv-kpi").innerHTML = `<div><b>${REV.list.length}</b><span>games reviewed</span></div><div><b>${accs.length ? (accs.reduce((a, b) => a + b, 0) / accs.length).toFixed(1) : "-"}</b><span>your average accuracy</span></div><div><b>${mine.length ? (cnt("blunder") / mine.length).toFixed(1) : "-"}</b><span>blunders per game</span></div><div><b>${cnt("brilliant") + cnt("great")}</b><span>brilliant and great moves</span></div>`;
     // key moments list
     $$("#rv-filt button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.f === rvFilter); const c = b.dataset.f; b.querySelector("small").textContent = cnt(c); });
@@ -1460,8 +1468,11 @@
       const half = Math.floor(ga.length / 2), avg = (xs) => xs.reduce((a, g) => a + g.acc[g.me], 0) / xs.length;
       $("#rv-trend-n").textContent = ga.length >= 6 ? `Your last ${ga.length - half} games average ${avg(ga.slice(half)).toFixed(1)}%, the ${half} before ${avg(ga.slice(0, half)).toFixed(1)}%.` : "";
     }
-    // reviewed games
-    $("#rv-list").innerHTML = REV.list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Game</th><th>Date</th><th>Result</th><th>Accuracy (W/B)</th><th>Blunders</th><th>Brilliant</th><th></th></tr></thead><tbody>${REV.list.slice(0, 60).map((g) => `<tr><td><button class="lnk" data-act="rv-open" data-id="${esc(g.id)}">${esc(g.white)} vs ${esc(g.black)}</button></td><td>${esc(g.date || "-")}</td><td>${esc(g.result)}</td><td>${g.acc && g.acc.w != null ? g.acc.w.toFixed(0) : "-"} / ${g.acc && g.acc.b != null ? g.acc.b.toFixed(0) : "-"}</td><td>${g.me ? g.counts[g.me].blunder : g.counts.w.blunder + g.counts.b.blunder}</td><td>${g.me ? g.counts[g.me].brilliant : g.counts.w.brilliant + g.counts.b.brilliant}</td><td><button class="btn ghost sm danger" data-act="rv-del" data-id="${esc(g.id)}" aria-label="Delete review">Delete</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No reviewed games yet.</p>`;
+    // reviews that aren't among your imported games (pasted, or from the analysis board)
+    const imp = new Set(lastAnalysis ? recentImported().map((g) => gameId(metaFromImport(g))) : []);
+    const others = REV.list.filter((g) => !imp.has(g.id));
+    $("#rv-others").hidden = !others.length;
+    $("#rv-list").innerHTML = others.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Game</th><th>Date</th><th>Result</th><th>Accuracy (W/B)</th><th>Blunders</th><th>Brilliant</th><th></th></tr></thead><tbody>${others.slice(0, 60).map((g) => `<tr><td><button class="lnk" data-act="rv-open" data-id="${esc(g.id)}">${esc(g.white)} vs ${esc(g.black)}</button></td><td>${esc(g.date || "-")}</td><td>${esc(g.result)}</td><td>${g.acc && g.acc.w != null ? g.acc.w.toFixed(0) : "-"} / ${g.acc && g.acc.b != null ? g.acc.b.toFixed(0) : "-"}</td><td>${g.me ? g.counts[g.me].blunder : g.counts.w.blunder + g.counts.b.blunder}</td><td>${g.me ? g.counts[g.me].brilliant : g.counts.w.brilliant + g.counts.b.brilliant}</td><td><button class="btn ghost sm danger" data-act="rv-del" data-id="${esc(g.id)}" aria-label="Delete review">Delete</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No reviewed games yet.</p>`;
   }
   function rvOpenStored(id, k) {
     const g = findReview(id); if (!g) return;
@@ -1475,7 +1486,8 @@
     if (!an.games.length || lastAnalysis) return;
     lastAnalysis = { an, rep: buildReport(an) };
     if ($("#gm-user") && !$("#gm-user").value) $("#gm-user").value = an.user;
-    if (route === "games" || (route === "review" && !RV)) render();
+    if (route === "games" || route === "today" || route === "courses") render();
+    refreshRecs({ quiet: true });
   }
 
   /* ------------------------------------------------------------ puzzles from your own games */
@@ -1999,22 +2011,12 @@
     } catch (e) {
       if (e && e.code === 404) st.innerHTML = `<p class="small">${SITE_NAME[site]} has no player called "${esc(u)}". Check the spelling${site === "chesscom" ? " (your Chess.com name, not your email)" : ""}.</p>`;
       else if (e && e.code === 429) st.innerHTML = `<p class="small">${SITE_NAME[site]} says it's busy. Wait a minute and try again.</p>`;
-      else st.innerHTML = `<p class="small">This page couldn't download from ${SITE_NAME[site]} directly${window.claude ? " (pages shown inside Claude can't contact other websites)" : ""}. Download your games with ${site === "lichess" ? "this link" : "one click per month"}, then drop the file${site === "lichess" ? "" : "s"} in the box on the right:</p>${fallbackLinks(site, u, n)}`;
+      else st.innerHTML = `<p class="small">This page couldn't download from ${SITE_NAME[site]} directly${window.claude ? " (pages shown inside Claude can't contact other websites)" : ""}. Download your games with ${site === "lichess" ? "this link" : "one click per month"}, then drop the file${site === "lichess" ? "" : "s"} in the box below:</p>${fallbackLinks(site, u, n)}`, $("#gm-more").open = true;
     } finally { FETCHING = false; $("#gm-fetch").disabled = false; }
   }
   /* ------------------------------------------------------------ analysis board + play the computer */
   let AN = null, AB = null;
   const LIVE = { tok: 0, timer: null };
-  // evaluate a position with the spare engine; only the newest request reports back
-  function liveEval(fen, cb, o) {
-    const tok = ++LIVE.tok; clearTimeout(LIVE.timer);
-    LIVE.timer = setTimeout(() => {
-      if (tok !== LIVE.tok) return;
-      const eng = probe(); eng.stop();
-      eng.analyse(fen, Object.assign({ depth: 15, movetime: 3000, multipv: 2 }, o || {}))
-        .then((r) => { if (tok === LIVE.tok) cb(r); }, () => { PROBE = null; if (tok === LIVE.tok) cb(null); });
-    }, 180);
-  }
   function stopLive() { LIVE.tok++; clearTimeout(LIVE.timer); }
   const LEVELS = [
     { depth: 1, mt: 60, skill: 0 }, { depth: 2, mt: 100, skill: 2 }, { depth: 3, mt: 150, skill: 4 }, { depth: 4, mt: 200, skill: 6 }, { depth: 6, mt: 300, skill: 9 },
@@ -2023,7 +2025,7 @@
   function newAnalysis(o) {
     o = o || {};
     stopLive();
-    AN = { start: o.fen || E.START_FEN, moves: [], sans: [], ply: 0, orient: o.orient || "w", engine: o.play ? false : AN ? AN.engine : true, res: null,
+    AN = { start: o.fen || E.START_FEN, moves: [], sans: [], ply: 0, orient: o.orient || "w",
       play: o.play || null, over: null, resigned: null, thinking: false, setup: false, mode: o.play ? "play" : "analyse", note: o.note || "" };
     if (o.sans) {
       const b = new E.Board(AN.start);
@@ -2057,11 +2059,10 @@
     anAfter(true);
   }
   function anAfter(moved) {
-    AN.res = null; AN.over = AN.resigned || gameOver();
+    AN.over = AN.resigned || gameOver();
     renderAnalysis();
     if (AN.over) { if (moved) SND.play(AN.play ? (AN.over.win === AN.play.side ? "ok" : AN.over.win ? "bad" : "move") : "move"); return; }
     if (AN.play && AN.ply === AN.moves.length && !anMyTurn()) { botMove(); return; }
-    if (AN.engine && (!AN.play || AN.over)) { const A = AN, at = AN.ply; liveEval(anBoard().fen(), (r) => { if (AN === A && A.ply === at) { A.res = r; renderAnalysis(); } }); }
   }
   async function botMove() {
     const A = AN, at = A.ply, b = anBoard(), lv = LEVELS[clamp(A.play.level, 1, 10) - 1];
@@ -2129,18 +2130,19 @@
     const b = anBoard(), last = AN.ply ? [AN.moves[AN.ply - 1][0], AN.moves[AN.ply - 1][1]] : null;
     const opts = {};
     if (AN.anim) { opts.anim = true; AN.anim = false; }
-    const showEng = AN.engine && (!AN.play || AN.over);
-    if (showEng && AN.res && AN.res.lines[0] && AN.res.lines[0].pv[0]) { const bm = RVW.uciMove(b, AN.res.lines[0].pv[0]); if (bm) opts.arrows = [{ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }]; }
+    const showEng = !AN.play || !!AN.over;
     AB.interactive = !AN.play || (!AN.over && !AN.thinking && AN.ply === AN.moves.length && anMyTurn());
     AB.set(b, AN.orient, last, opts);
-    // eval bar
-    const bar = $("#an-bar"), l0 = showEng && AN.res ? AN.res.lines[0] : null;
-    if (l0 || AN.over) {
-      const wv = AN.over ? (AN.over.win === "w" ? 100 : AN.over.win === "b" ? 0 : 50) : (b.white ? RVW.winPct(l0) : 100 - RVW.winPct(l0));
-      bar.hidden = false; bar.classList.toggle("flip", AN.orient === "b"); bar.querySelector("i").style.height = wv.toFixed(1) + "%";
-      const sp = bar.querySelector("span"); sp.textContent = AN.over ? AN.over.res.replace("1/2-1/2", "½") : RVW.evalText(l0.mate != null ? "#" + l0.mate : String(l0.cp), b.white); sp.className = wv >= 50 ? "wtop" : "btop";
-    } else bar.hidden = !showEng ? true : bar.hidden;
+    // eval bar: the game result once it's over, the engine's opinion while analysing, nothing during a game
+    const bar = $("#an-bar");
+    bar.parentElement.classList.toggle("nobar", !showEng || !engOn("analysis", "bar"));
+    if (AN.over) {
+      const wv = AN.over.win === "w" ? 100 : AN.over.win === "b" ? 0 : 50;
+      bar.hidden = false; bar.classList.toggle("flip", AN.orient === "b"); bar.querySelector("i").style.height = wv + "%";
+      const sp = bar.querySelector("span"); sp.textContent = AN.over.res.replace("1/2-1/2", "½"); sp.className = wv >= 50 ? "wtop" : "btop";
+    } else if (!showEng) bar.hidden = true;
     renderAnSide(b, showEng);
+    if (showEng && !AN.over) assist("analysis", b, { ply: AN.ply, orient: AN.orient }); else { assistOff("analysis"); const eo = $("#an-engout"); if (showEng && eo) eo.innerHTML = engChips("analysis"); }
   }
   function renderAnSide(b, showEng) {
     b = b || anBoard();
@@ -2166,15 +2168,7 @@
       status = `<p class="small">You are ${you} against Stockfish level ${AN.play.level}.</p>` + status;
     } else if (AN.over) status = `<p class="an-res"><b>${AN.over.res === "1/2-1/2" ? "Draw" : AN.over.res === "1-0" ? "White wins" : "Black wins"}</b> by ${esc(AN.over.why)}.</p>`;
     else status = `<p class="small">${b.white ? "White" : "Black"} to move. Move pieces for either side, step back to try other ideas.</p>`;
-    let eng = "";
-    if (!AN.play || AN.over) {
-      eng = `<div class="an-eng"><label class="chk"><input type="checkbox" id="an-eng" ${AN.engine ? "checked" : ""}> Engine</label>`;
-      if (AN.engine && !AN.over) {
-        if (!AN.res) eng += `<p class="small">Thinking...</p>`;
-        else eng += `<ul class="an-lines">${AN.res.lines.slice(0, 2).map((l) => { const line = RVW.playLine(b, l.pv, 8); return `<li><b>${esc(RVW.evalText(l.mate != null ? "#" + l.mate : String(l.cp), b.white))}</b> ${esc(E.numbered(line.sans, AN.ply))}</li>`; }).join("")}</ul><p class="small">Stockfish 10, depth ${AN.res.depth}. The green arrow is its top move.</p>`;
-      }
-      eng += `</div>`;
-    }
+    const eng = showEng ? `<div class="an-eng" id="an-engout"></div>` : "";
     let h = "";
     for (let k = 0; k < AN.sans.length; k += 2) {
       h += `<span class="num">${k / 2 + 1}.</span>`;
@@ -2189,7 +2183,110 @@
       <div class="row"><button class="btn ghost sm" data-act="an-copy-pgn">Copy PGN</button><button class="btn ghost sm" data-act="an-copy-fen">Copy FEN</button></div>
       <details id="an-load"><summary class="small">Load a position or game (FEN or PGN)</summary><textarea id="an-load-t" aria-label="FEN or PGN" placeholder="Paste a FEN or a PGN here"></textarea><div class="row"><button class="btn sm" data-act="an-load">Load</button></div></details>`;
     const cur = box.querySelector(".an-moves .cur"); if (cur) { const mv = box.querySelector(".an-moves"); mv.scrollTop = cur.offsetTop - mv.offsetTop - mv.clientHeight / 2; }
-    const ec = $("#an-eng"); if (ec) ec.addEventListener("change", (e) => { AN.engine = e.target.checked; if (!AN.engine) { stopLive(); $("#an-bar").hidden = true; } anAfter(false); });
+  }
+
+  /* ------------------------------------------------------------ engine help: evaluation bar, best lines, threats */
+  // Off by default where it would spoil the work (courses), on where it's the point (analysis). Never in practice or unsolved puzzles.
+  const ENG_DEF = { analysis: { bar: 1, lines: 1, threat: 0 }, review: { bar: 1, lines: 0, threat: 0 }, study: { bar: 0, lines: 0, threat: 0 } };
+  const ENG_NAME = { analysis: "Analysis board", review: "Game review", study: "Opening courses" };
+  const ENG_KEYS = [["bar", "Eval bar"], ["lines", "Best lines"], ["threat", "Threats"]];
+  function engOn(ctx, k) { const e = (state.settings.eng || {})[ctx]; return !!(e && e[k] != null ? e[k] : ENG_DEF[ctx][k]); }
+  function engSet(ctx, k, v) { const e = state.settings.eng || (state.settings.eng = {}); e[ctx] = Object.assign({}, ENG_DEF[ctx], e[ctx] || {}); e[ctx][k] = v ? 1 : 0; touch(); }
+  const engChips = (ctx) => `<div class="assist" role="group" aria-label="Engine help"><span class="small">Engine:</span>${ENG_KEYS.map(([k, t]) => `<button data-act="eng" data-ctx="${ctx}" data-k="${k}" aria-pressed="${engOn(ctx, k)}">${t}</button>`).join("")}</div>`;
+  // the same position with the other side to move: "what would they play if it were their turn?" (impossible while in check)
+  function nullFen(b) { if (b.inCheck()) return null; const f = b.fen().split(" "); f[1] = f[1] === "w" ? "b" : "w"; f[3] = "-"; f[4] = "0"; return f.join(" "); }
+  const evTxt = (l, white) => RVW.evalText(l.mate != null ? "#" + l.mate : String(l.cp), white);
+  function threatOf(b, res) {
+    const tl = res && res.threat && res.threat.lines[0]; if (!tl || !tl.pv || !tl.pv[0]) return null;
+    const nf = nullFen(b); if (!nf) return null;
+    const pl = RVW.playLine(new E.Board(nf), tl.pv, 4); if (!pl.moves.length) return null;
+    const opp = RVW.winPct(tl), now = res.main && res.main.lines[0] ? 100 - RVW.winPct(res.main.lines[0]) : null;
+    const mate = tl.mate != null && tl.mate > 0 ? tl.mate : null;
+    return { m: pl.moves[0], sans: pl.sans, mate, real: !!mate || (now != null ? opp - now >= 8 : opp >= 62) };
+  }
+  function setBar(bar, b, l0, orient) {
+    const wv = b.white ? RVW.winPct(l0) : 100 - RVW.winPct(l0);
+    bar.hidden = false; bar.classList.toggle("flip", orient === "b"); bar.querySelector("i").style.height = wv.toFixed(1) + "%";
+    const sp = bar.querySelector("span"); sp.textContent = evTxt(l0, b.white); sp.className = wv >= 50 ? "wtop" : "btop";
+  }
+  const ASSIST = {
+    analysis: { bv: () => AB, bar: "#an-bar", out: "#an-engout" },
+    review: { bv: () => RB, bar: "#rv-bar", out: "#rv-engout" },
+    study: { bv: () => CB, bar: "#co-bar", out: "#co-engout" },
+  };
+  const ENGC = {};
+  // o: { ply (for move numbers), orient, ownBar (the caller draws the bar), needEval (always evaluate) }
+  function assist(ctx, b, o) {
+    o = o || {};
+    const want = { bar: engOn(ctx, "bar") && !o.ownBar, lines: engOn(ctx, "lines"), threat: engOn(ctx, "threat") };
+    const run = (want.bar || want.lines || want.threat || o.needEval) && b.moves().length > 0;
+    const key = b.fen() + "|" + run + JSON.stringify(want);
+    let c = ENGC[ctx];
+    if (!c || c.key !== key || (!c.res && c.tok !== LIVE.tok)) {
+      c = ENGC[ctx] = { key, b: b.copy(), o, want, res: null, tok: 0 };
+      if (run) {
+        const fen = b.fen(), nf = nullFen(b), tok = c.tok = ++LIVE.tok, me = c;
+        clearTimeout(LIVE.timer);
+        LIVE.timer = setTimeout(async () => {
+          if (tok !== LIVE.tok) return;
+          const eng = probe(); eng.stop();
+          const res = { main: null, threat: null, threatDone: !want.threat || !nf };
+          try {
+            await eng.busy;                                   // let a stopped search finish, then skip if we're stale too
+            if (tok !== LIVE.tok || ENGC[ctx] !== me) return;
+            res.main = await eng.analyse(fen, { depth: 16, movetime: 2500, multipv: want.lines ? 3 : 1 });
+            if (tok !== LIVE.tok || ENGC[ctx] !== me) return;
+            me.res = Object.assign({}, res); paintAssist(ctx);
+            if (want.threat && nf) {
+              res.threat = await eng.analyse(nf, { depth: 13, movetime: 1200, multipv: 1 }); res.threatDone = true;
+              if (tok !== LIVE.tok || ENGC[ctx] !== me) return;
+              me.res = Object.assign({}, res); paintAssist(ctx);
+            }
+          } catch (e) { PROBE = null; if (ENGC[ctx] === me) { me.err = true; paintAssist(ctx); } }
+        }, 160);
+      }
+    } else c.o = o;
+    paintAssist(ctx);
+    return c;
+  }
+  function assistOff(ctx) {
+    const A = ASSIST[ctx]; ENGC[ctx] = null;
+    const bv = A.bv(); if (bv) bv.setEng([]);
+    const out = $(A.out); if (out) out.innerHTML = "";
+  }
+  function paintAssist(ctx) {
+    const c = ENGC[ctx], A = ASSIST[ctx]; if (!c) return;
+    const b = c.b, res = c.res, o = c.o, bv = A.bv();
+    const tw = engOn(ctx, "threat") ? threatOf(b, res) : null;
+    const arrows = [];
+    if (engOn(ctx, "lines") && res && res.main && res.main.lines[0]) { const bm = RVW.uciMove(b, res.main.lines[0].pv[0]); if (bm) arrows.push({ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }); }
+    if (tw && tw.real) arrows.push({ from: tw.m[0], to: tw.m[1], color: "rgba(214,64,64,.85)" });
+    if (bv) bv.setEng(arrows);
+    if (o.onPaint) o.onPaint(res);
+    const bar = $(A.bar);
+    if (bar) {
+      bar.parentElement.classList.toggle("nobar", !engOn(ctx, "bar"));
+      if (!o.ownBar && engOn(ctx, "bar") && res && res.main && res.main.lines[0]) setBar(bar, b, res.main.lines[0], o.orient || bv.orient);
+    }
+    const out = $(A.out); if (!out) return;
+    let h = "";
+    if (engOn(ctx, "lines")) {
+      h += !res || !res.main ? `<p class="small">${c.err ? "The engine isn't available right now." : b.moves().length ? "Engine thinking..." : "No legal moves."}</p>`
+        : `<ol class="an-lines">${res.main.lines.slice(0, 3).map((l) => { const pl = RVW.playLine(b, l.pv, 8); return `<li><b>${esc(evTxt(l, b.white))}</b> ${esc(E.numbered(pl.sans, o.ply || 0))}</li>`; }).join("")}</ol>`;
+    }
+    if (engOn(ctx, "threat")) {
+      const them = b.white ? "Black" : "White";
+      if (b.inCheck()) h += `<p class="small">${b.white ? "White" : "Black"} is in check: answer that first.</p>`;
+      else if (!res || !res.threatDone) h += `<p class="small">${c.err ? "" : "Looking for threats..."}</p>`;
+      else if (!tw) h += `<p class="small">No threat found.</p>`;
+      else if (tw.real) h += `<p class="threat"><b>Threat:</b> ${esc(them)} wants ${esc(tw.sans[0])}${tw.mate ? ` (mate in ${tw.mate})` : ""}${tw.sans.length > 1 ? ` <span class="small">then ${esc(tw.sans.slice(1).join(" "))}</span>` : ""}</p>`;
+      else h += `<p class="small">No direct threat. ${esc(them)}'s best idea would be ${esc(tw.sans[0])}.</p>`;
+    }
+    const note = engOn(ctx, "lines") || engOn(ctx, "threat") ? `<p class="small eng-note">Stockfish 10${res && res.main ? `, depth ${res.main.depth}` : ""}.${engOn(ctx, "lines") ? " Green arrow: best move." : ""}${engOn(ctx, "threat") ? " Red arrow: the threat." : ""}</p>` : "";
+    out.innerHTML = engChips(ctx) + (h ? `<div class="eng-out">${h}${note}</div>` : "");
+  }
+  function renderEngPrefs() {
+    $("#s-eng").innerHTML = Object.keys(ENG_NAME).map((ctx) => `<tr><td>${ENG_NAME[ctx]}</td>${ENG_KEYS.map(([k, t]) => `<td><input type="checkbox" data-eng-ctx="${ctx}" data-eng-k="${k}" aria-label="${esc(ENG_NAME[ctx] + ": " + t)}" ${engOn(ctx, k) ? "checked" : ""}></td>`).join("")}</tr>`).join("");
   }
 
   /* --- course boards: play the line yourself, or wander off and explore */
@@ -2211,13 +2308,8 @@
   function rvExplore(m) {
     const R = RV; if (!R) return;
     if (!R.ex) R.ex = { base: R.ply, board: R.rp.pos[R.ply].board.copy(), sans: [], res: null };
-    const ex = R.ex; moveSound(ex.board, m); ex.sans.push(ex.board.san(m)); ex.board.push(m); ex.last = [m[0], m[1]]; ex.res = null; ex.anim = !RB.dragged;
-    rvBoard(); rvExEval(R);
-  }
-  function rvExEval(R) {
-    const ex = R.ex; if (!ex || !ex.board.moves().length) return;
-    const n = ex.sans.length;
-    liveEval(ex.board.fen(), (r) => { if (RV === R && R.ex === ex && ex.sans.length === n) { ex.res = r; rvBoard(); } }, { depth: 14, movetime: 2500, multipv: 1 });
+    const ex = R.ex; moveSound(ex.board, m); ex.sans.push(ex.board.san(m)); ex.board.push(m); ex.last = [m[0], m[1]]; ex.anim = !RB.dragged;
+    rvBoard();
   }
   function rvExUndo() {
     const R = RV; if (!R || !R.ex) return;
@@ -2225,8 +2317,8 @@
     if (ex.sans.length <= 1) { R.ex = null; stopLive(); rvBoard(); return; }
     const b = R.rp.pos[ex.base].board.copy(), sans = ex.sans.slice(0, -1);
     let last = null; for (const s2 of sans) { const m = b.parse(s2); last = [m[0], m[1]]; b.push(m); }
-    R.ex = { base: ex.base, board: b, sans, last, res: null };
-    rvBoard(); rvExEval(R);
+    R.ex = { base: ex.base, board: b, sans, last };
+    rvBoard();
   }
 
   /* ------------------------------------------------------------ Lichess puzzles, rated puzzles and Puzzle Rush */
@@ -2519,20 +2611,6 @@
   }
 
   /* ------------------------------------------------------------ getting started, games archive, openings explorer, shortcuts */
-  function renderStart() {
-    const el = $("#t-start-list"); if (!el) return;
-    const reviewed = REV.list.filter((g) => g.me).length, total = lastAnalysis ? lastAnalysis.an.games.length : 0;
-    const steps = [
-      { done: !!lastAnalysis, title: "Get your games", text: lastAnalysis ? `${total} games from ${esc(lastAnalysis.an.user)} loaded.` : "Type your Chess.com or Lichess username on My games.", act: `<a class="btn sm" href="#games">Get my games</a>` },
-      { done: total > 0 && reviewed >= Math.min(total, 10), title: "Analyse them", text: reviewed ? `${reviewed} of ${total || reviewed} analysed.` : "Stockfish finds your blunders, misses and brilliant moves.", act: `<button class="btn sm" data-act="all-go">Analyse all</button>` },
-      { done: enabledCourses().length > 0, title: "Pick your openings", text: enabledCourses().length ? `${enabledCourses().length} course${enabledCourses().length === 1 ? "" : "s"} in daily practice.` : "Add one course for White and one for Black.", act: `<a class="btn sm" href="#courses">Courses</a>` },
-      { done: (state.puz.n || 0) > 0, title: "Solve puzzles", text: state.puz.n ? `Puzzle rating ${state.puz.r}.` : "Rated puzzles, Puzzle Rush and your own mistakes.", act: `<a class="btn sm" href="#puzzles">Puzzles</a>` },
-    ];
-    const left = steps.filter((x) => !x.done).length;
-    $("#t-startbox").hidden = !left || state.settings.hideStart;
-    el.innerHTML = steps.map((x, i) => `<li class="${x.done ? "done" : ""}"><span class="ck" aria-hidden="true">${x.done ? "&#10003;" : i + 1}</span><div><b>${x.title}</b><small>${x.text}</small></div>${x.done ? "" : x.act}</li>`).join("");
-  }
-
   let GL = { q: "", res: "all", col: "all", todo: false, show: 50 };
   function renderGmList() {
     const box = $("#gm-list"); if (!box || !lastAnalysis) return;
@@ -2587,7 +2665,16 @@
   let route = "today", lastAnalysis = null, lastScreen = "";
   const views = ["today", "courses", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
   function go(r) { if (location.hash !== "#" + r) { location.hash = r; } else render(); }
-  function readRoute() { const h = (location.hash || "").slice(1); route = h && (views.includes(h) || h.startsWith("course-")) ? h : "today"; }
+  // the nav has five places; every screen belongs to one of them
+  const SECTION = { today: "today", courses: "courses", course: "courses", quiz: "courses", practice: "courses", games: "games", review: "games", puzzles: "puzzles", analysis: "analysis", prefs: "prefs" };
+  let jumpTo = null;
+  function readRoute() {
+    let h = (location.hash || "").slice(1);
+    if (h === "progress") { h = "today"; jumpTo = "#progress"; }           // old links
+    if (h === "review" && !RV) h = "games";                                  // the review list now lives in My games
+    route = h && (views.includes(h) || h.startsWith("course-")) ? h : "today";
+    if ("#" + route !== location.hash && location.hash) { try { history.replaceState(null, "", "#" + route); } catch (e) { /* sandboxed */ } }
+  }
   window.addEventListener("hashchange", () => { readRoute(); render(); });
 
   function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 3200); }
@@ -2603,15 +2690,17 @@
     document.body.dataset.board = state.settings.theme;
     if (route !== "puzzles" && PZ && PZ.finished) PZ = null;
     if (route !== "puzzles" && LP) { if (LP.mode === "rush" && !LP.over) lpEnd("Run ended"); clearInterval(LP.timer); LP = null; }
-    $$(".nav a").forEach((a) => a.setAttribute("aria-current", (route === a.getAttribute("href").slice(1) || (route.startsWith("course-") && a.getAttribute("href") === "#courses")) ? "page" : "false"));
-    $$(".view").forEach((v) => (v.hidden = true));
     const name = route.startsWith("course-") ? "course" : route;
+    const sec = SECTION[name] || "today";
+    $$(".nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#" + sec ? "page" : "false"));
+    $$(".view").forEach((v) => (v.hidden = true));
     const screen = name === "review" ? "review:" + !!RV : name === "puzzles" ? "puzzles:" + !!(LP || (PZ && (PZ.cur || PZ.finished))) : route;
     if (screen !== lastScreen) { lastScreen = screen; window.scrollTo(0, 0); }
     const v = $("#v-" + name); if (v) v.hidden = false;
     ({ today: renderToday, courses: renderCourses, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
     fitBoards();
+    if (jumpTo) { const el = $(jumpTo); jumpTo = null; if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" })); }
   }
   /* board size: as wide as its column allows, but never taller than the room left in the window,
      and a whole number of pixels per square so every square is the same size */
@@ -2644,36 +2733,35 @@
   }
 
   function renderToday() {
-    renderStart();
-    const due = dueIds().length, fresh = Math.min(newLeft(), newIds(null, 999).length), d = dayRec();
-    const en = enabledCourses();
-    $("#t-due").textContent = due; $("#t-new").textContent = fresh; $("#t-streak").textContent = streak();
-    $("#t-goal").textContent = `${d.done} of ${state.settings.goal} moves today`;
-    const btn = $("#t-start");
-    btn.textContent = due + fresh ? `Start practice (${due + fresh})` : en.length ? "All done for today" : "Pick your first course";
-    btn.disabled = !!en.length && !(due + fresh);
-    $("#t-msg").textContent = !en.length ? "Add one White and one Black course to your daily practice to begin." :
-      due + fresh ? (due ? `${due} move${due === 1 ? "" : "s"} to review before ${fresh ? `${fresh} new ones.` : "you're done."}` : `${fresh} new move${fresh === 1 ? "" : "s"} to learn.`) :
-        "You've done today's reviews. Drill a full line or try the quiz to keep sharp.";
-    // mini board preview: next card or opening of the day
-    const ids = dueIds().concat(newIds(null, 1));
-    const pv = ids.length ? cardInfo(ids[0]) : null;
-    const pb = new E.Board(); let last = null;
-    const shown = pv ? pv.before : ootd().L.moves.slice(0, 8);
-    shown.forEach((mv) => { const m = pb.parse(mv.san); last = [m[0], m[1]]; pb.push(m); });
-    TB.interactive = false; TB.set(pb, pv ? pv.side : ootd().L.side, last, {});
-    $("#t-preview").textContent = pv ? `Next up: ${pv.cc.course.name}${pv.cc.course.kind === "pack" ? " - " + pv.L.name : ""}` : `Opening of the day: ${ootd().cc.course.name} - ${ootd().L.name}`;
-    // your courses
-    $("#t-courses").innerHTML = en.length ? en.map((cc) => { const s = courseStats(cc); return `<li><a href="#course-${esc(cc.course.id)}">${esc(cc.course.name)}</a><span class="bar"><i style="width:${(100 * (s.learned + s.learning * 0.4) / Math.max(1, s.total)).toFixed(1)}%"></i></span><small>${s.learned + s.learning}/${s.total}${s.due ? ` - ${s.due} due` : ""}</small></li>`; }).join("") : `<li class="empty">No courses yet. <a href="#courses">Browse courses</a></li>`;
-    const o = ootd();
-    $("#t-ootd").innerHTML = `<p class="small">Opening of the day</p><h3>${esc(o.cc.course.name)}: ${esc(o.L.name)}</h3><p class="mv">${esc(E.numbered(o.L.moves.map((m) => m.san)))}</p><p>${esc(o.cc.course.blurb)}</p><button class="btn ghost" data-act="study" data-c="${esc(o.cc.course.id)}" data-l="${o.L.idx}">Study this line</button>`;
-    heatmap($("#t-heat"), 18);
-    const pzl = allPuzzles(), pzDueN = pzl.filter((p) => pzDue(p)).length, pzNew = pzl.filter((p) => !pzItem(p.id) && p.kind !== "fame").length;
-    const rbest = (state.puz.rush || {})["3m:mix"] || 0;
-    $("#t-pz").innerHTML = `<h3>Puzzles</h3><p>${state.puz.r != null ? `Puzzle rating <b>${state.puz.r}</b>` : "No puzzle rating yet"}${rbest ? ` - Puzzle Rush best ${rbest}` : ""}.</p><p class="small">${pzl.length ? `From your games: ${pzDueN} due, ${pzNew} new.` : "Review your games and your blunders and missed wins become puzzles too."}</p>
-      <div class="row"><button class="btn ghost" data-act="lp-rated">Rated puzzles</button><button class="btn ghost" data-act="rush-go" data-t="3m">Puzzle Rush</button>${pzl.length ? `<button class="btn ghost" data-act="pz-daily">From my games</button>` : ""}</div>`;
+    const due = dueIds().length, fresh = Math.min(newLeft(), newIds(null, 999).length), d = dayRec(), en = enabledCourses();
+    const hr = new Date().getHours();
+    $("#t-hello").textContent = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + (lastAnalysis ? ", " + lastAnalysis.an.user : "");
+    $("#t-sub").textContent = `${streak()} day streak - ${d.done} of ${state.settings.goal} moves practised today.`;
+    const row = (pc, title, text, act, done) => `<li class="${done ? "done" : ""}"><span class="ti" aria-hidden="true">${pcHtml(pc)}</span><div><b>${title}</b><small>${text}</small></div>${act}</li>`;
+    const items = [];
+    // 1. opening practice
+    if (!en.length) items.push(row("N", "Choose your openings", "Pick a course for White and one for Black, or search any opening and a course is built for you.", `<a class="btn sm" href="#courses">Choose</a>`));
+    else if (due + fresh) items.push(row("N", `Opening practice: ${due + fresh} move${due + fresh === 1 ? "" : "s"}`, `${due ? `${due} to review` : ""}${due && fresh ? ", " : ""}${fresh ? `${fresh} new` : ""} from ${en.length} course${en.length === 1 ? "" : "s"}.`, `<button class="btn sm" id="t-start" data-act="daily">Start</button>`));
+    else items.push(row("N", "Opening practice done for today", "New reviews come back tomorrow. Drill a whole line or try the quiz to stay sharp.", `<a class="btn ghost sm" href="#courses">Openings</a>`, true));
+    // 2. your games
+    const job = JOB && JOB.kind === "all", left = lastAnalysis ? unreviewed().length : 0;
+    if (!lastAnalysis) items.push(row("Q", "Get your games", "Type your Chess.com or Lichess username. You'll see your results, style and the openings that suit you.", `<a class="btn sm" href="#games">Get games</a>`));
+    else if (job) items.push(row("Q", "Analysing your games", `${esc(jobText())}. It keeps going while you use the app.`, `<a class="btn ghost sm" href="#games">View</a>`));
+    else if (left) items.push(row("Q", `${left} game${left === 1 ? "" : "s"} not analysed yet`, "Stockfish finds your blunders, missed wins and brilliant moves, and turns your mistakes into puzzles.", `<button class="btn sm" data-act="all-go">Analyse</button>`));
+    else items.push(row("Q", "Your games are analysed", `${lastAnalysis.an.games.length} games from ${esc(lastAnalysis.an.user)}. See your mistakes and opening tree.`, `<a class="btn ghost sm" href="#games">My games</a>`, true));
+    // 3. puzzles
+    const pzl = allPuzzles(), pzDueN = pzl.filter((p) => pzDue(p)).length;
+    if (pzDueN) items.push(row("R", `${pzDueN} puzzle${pzDueN === 1 ? "" : "s"} from your own games`, "Positions where you blundered or missed a win. They come back until you solve them.", `<button class="btn sm" data-act="pz-daily">Solve</button>`));
+    else items.push(row("R", "Rated puzzles", state.puz.r != null ? `Your puzzle rating is ${state.puz.r}. Puzzles are sorted by theme so you can work on weak spots.` : "Lichess puzzles at your level; your rating moves as you solve.", `<button class="btn ${state.puz.n ? "ghost " : ""}sm" data-act="lp-rated">Solve</button>`));
+    // 4. a recommended opening you haven't started
+    const rec = recItems().find((x) => !state.enabled[x.id] && byId.get(x.id));
+    if (rec) items.push(row("B", `Recommended: ${esc(byId.get(rec.id).course.name)}`, esc(rec.why), `<a class="btn ghost sm" href="#course-${esc(rec.id)}">Open</a>`));
+    // 5. quiz
     const qd = state.quiz[dayKey(TODAY())];
-    $("#t-quiz").textContent = qd && qd.done ? `Today's quiz: ${qd.score}/5. New questions tomorrow.` : "Five positions from famous openings. Can you name them?";
+    items.push(row("P", "Name that opening", qd && qd.done ? `Today's score: ${qd.score}/5. New positions tomorrow.` : "Five positions from famous openings. Can you name them?", `<a class="btn ghost sm" href="#quiz">Play</a>`, qd && qd.done));
+    $("#t-todo").innerHTML = items.join("");
+    heatmap($("#t-heat"), 18);
+    renderProgress();
   }
   function ootd() {
     const pool = []; COURSES.filter((cc) => !cc.course.custom).forEach((cc) => cc.lines.forEach((L) => pool.push({ cc, L })));
@@ -2693,30 +2781,433 @@
     el.style.setProperty("--weeks", Math.ceil((t - start + 1) / 7));
   }
 
-  let cFilter = "all", cSearch = "";
-  function renderCourses() {
-    const list = COURSES.filter((cc) => {
-      const c = cc.course;
-      if (cFilter === "w" && c.side !== "w") return false;
-      if (cFilter === "b" && c.side !== "b") return false;
-      if (cFilter === "pack" && c.kind !== "pack") return false;
-      if (cFilter === "mine" && !c.custom) return false;
-      const q = cSearch.toLowerCase();
-      return !q || (c.name + " " + c.blurb + " " + c.tags.join(" ") + " " + c.lines.map((l) => l.name).join(" ")).toLowerCase().includes(q);
-    });
-    $$("#c-filter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === cFilter));
-    $("#c-list").innerHTML = list.map((cc) => {
-      const c = cc.course, s = courseStats(cc), on = !!state.enabled[c.id];
-      const sideTxt = c.lines.some((l) => (l.side || c.side) !== c.side) ? "Both" : c.side === "w" ? "White" : "Black";
-      return `<article class="card ${on ? "on" : ""}">
+  /* ------------------------------------------------------------ opening database: courses for any opening */
+  // Lichess chess-openings (CC0): every named opening with its moves. Loaded once from jsDelivr, cached for 45 days;
+  // the small built-in names.js list is the fallback when the network is blocked.
+  const ODB_URL = (v) => `https://cdn.jsdelivr.net/gh/lichess-org/chess-openings@master/${v}.tsv`;
+  const ODB = { list: null, full: false, promise: null, failAt: 0, byKey: new Map() };
+  const normName = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\bdefence\b/g, "defense").trim();
+  const pgnSans = (pgn) => String(pgn || "").replace(/\d+\.(\.\.)?/g, " ").trim().split(/\s+/).filter(Boolean);
+  function parseOdb(text) {
+    const out = [];
+    for (const line of text.split("\n")) {
+      const [eco, name, pgn] = line.split("\t");
+      if (!pgn || eco === "eco" || !/^[A-E]\d\d$/.test(eco)) continue;
+      out.push({ eco, name: name.trim(), sans: pgnSans(pgn) });
+    }
+    return out;
+  }
+  function finishOdb(list, full) {
+    list.forEach((o) => { o.key = o.sans.join(" "); o.n = normName(o.name); });
+    ODB.list = list; ODB.full = full; ODB.byKey = new Map(list.map((o) => [o.key, o]));
+    return list;
+  }
+  function loadOdb() {
+    if (ODB.list && (ODB.full || Date.now() - ODB.failAt < 120000)) return Promise.resolve(ODB.list);
+    if (ODB.promise) return ODB.promise;
+    ODB.promise = (async () => {
+      try {
+        const c = await IDB.get("odb");
+        if (c && c.list && c.list.length > 500 && Date.now() - c.at < 45 * 86400000) return finishOdb(c.list.map(([eco, name, k]) => ({ eco, name, sans: k.split(" ") })), true);
+      } catch (e) { /* no cache */ }
+      try {
+        const texts = await Promise.all(["a", "b", "c", "d", "e"].map((v) => fetch(ODB_URL(v)).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })));
+        const list = parseOdb(texts.join("\n"));
+        if (list.length > 500) { IDB.set("odb", { at: Date.now(), list: list.map((o) => [o.eco, o.name, o.sans.join(" ")]) }); return finishOdb(list, true); }
+      } catch (e) { /* offline or blocked: fall back */ }
+      ODB.failAt = Date.now();
+      return finishOdb((window.OPENING_NAMES || []).map(([eco, name, pgn]) => ({ eco, name, sans: pgnSans(pgn) })), false);
+    })().finally(() => { ODB.promise = null; });
+    return ODB.promise;
+  }
+  // a typed move list ("e4 e5 f4", "1.d4 Nf6 2.c4") -> legal SAN moves, or null
+  function movesQuery(q) {
+    if (!/\b([a-h][1-8]|[NBRQK][a-h]?[1-8]?x?[a-h][1-8]|O-O)/.test(q) || /[a-z]{5,}/i.test(q.replace(/O-O(-O)?/g, ""))) return null;
+    try {
+      const b = new E.Board(), sans = [];
+      for (const m of E.parseMovetext(q)) { const mv = b.parse(m.san); sans.push(b.san(mv)); b.push(mv); }
+      return sans.length ? sans : null;
+    } catch (e) { return null; }
+  }
+  // the deepest named position along a move list
+  function odbNameOf(sans) {
+    let hit = null;
+    for (let k = sans.length; k > 0 && !hit; k--) hit = ODB.byKey.get(sans.slice(0, k).join(" "));
+    if (!hit) { const idx = nameIndex(), b = new E.Board(); sans.forEach((s) => { try { b.push(b.parse(s)); const h = idx.get(b.epd()); if (h) hit = { name: h.name, eco: h.eco || "" }; } catch (e) { /* stop */ } }); }
+    return hit;
+  }
+  function odbSearch(q, max) {
+    if (!ODB.list) return [];
+    const sans = movesQuery(q);
+    if (sans) { const hit = odbNameOf(sans); return [{ eco: hit ? hit.eco : "", name: hit ? hit.name : "Your line", sans, key: sans.join(" "), typed: true }]; }
+    const n = normName(q); if (!n) return [];
+    const words = n.split(" ");
+    const byName = new Map();
+    for (const o of ODB.list) {
+      if (!words.every((w) => o.n.includes(w))) continue;
+      const cur = byName.get(o.name); if (!cur || o.sans.length < cur.sans.length) byName.set(o.name, o);
+    }
+    const rank = (o) => (o.n === n ? 0 : o.n.startsWith(n) ? 1 : (" " + o.n).includes(" " + n) ? 2 : 3) * 1000 + o.name.split(/[:,]/).length * 100 + o.sans.length;
+    return [...byName.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, max || 8);
+  }
+  const parityOf = (sans) => (sans.length % 2 === 1 ? "w" : "b");
+  // Build a repertoire from the database: one move for you in every position, the main replies for the opponent.
+  function buildDbCourse(root, o) {
+    o = o || {};
+    if (!ODB.list) return null;
+    const side = o.side || parityOf(root), rk = root.join(" ");
+    const kids = ODB.list.filter((x) => x.sans.length > root.length && x.key.startsWith(rk + " "));
+    // tree of named continuations; weight = how many named lines go through a move (a fair proxy for how main it is)
+    const tree = new Map();
+    for (const x of kids) for (let k = root.length; k < Math.min(x.sans.length, root.length + 22); k++) {
+      const key = x.sans.slice(0, k).join(" "), mv = x.sans[k];
+      if (!tree.has(key)) tree.set(key, new Map());
+      const m = tree.get(key); m.set(mv, (m.get(mv) || 0) + 1);
+    }
+    const lines = [];
+    const walk = (seq, depth) => {
+      const nx = tree.get(seq.join(" "));
+      if (!nx || !nx.size || lines.length >= 24) { lines.push(seq); return; }
+      const opts = [...nx.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const mine = (seq.length % 2 === 0) === (side === "w");
+      if (mine) walk(seq.concat(opts[0][0]), depth + 1);
+      else opts.slice(0, depth < 2 ? 5 : depth < 5 ? 3 : 2).forEach(([mv]) => walk(seq.concat(mv), depth + 1));
+    };
+    walk(root.slice(), 0);
+    // a line that stops on the opponent's move ends with your answer missing: trim it back to your last move
+    const out = [];
+    for (let seq of lines) {
+      while (seq.length > root.length && (seq.length % 2 === 1) !== (side === "w")) seq = seq.slice(0, -1);
+      if (seq.length < 1 || out.some((s) => s.join(" ") === seq.join(" "))) continue;
+      out.push(seq);
+    }
+    if (!out.length) out.push(root.slice());
+    const head = odbNameOf(root), fam = head ? head.name : "Opening";
+    const name = o.name || (fam + (side !== parityOf(root) ? ` (as ${side === "w" ? "White" : "Black"})` : ""));
+    const short = (nm) => { const t = nm.startsWith(fam) ? nm.slice(fam.length).replace(/^[:,]\s*/, "") : nm; return t || "Main line"; };
+    const mineN = new Set(); out.forEach((s) => s.forEach((_, i) => { if ((i % 2 === 0) === (side === "w")) mineN.add(s.slice(0, i).join(" ")); }));
+    return {
+      id: "db-" + side + hash(rk), custom: true, db: true, rec: !!o.rec, name, side, kind: "repertoire", level: "Lichess database",
+      tags: [head && head.eco ? head.eco : "", "database"].filter(Boolean).concat(o.tags || []),
+      blurb: o.blurb || `Built from the Lichess opening database: ${out.length} line${out.length === 1 ? "" : "s"} of named theory with one move for you in every position (${mineN.size} to learn) and the opponent's main replies.`,
+      lines: out.map((s) => { const nm = odbNameOf(s); return { name: short(nm ? nm.name : fam), side, pgn: E.numbered(s) }; }),
+    };
+  }
+  function saveCustom(c, enable) {
+    if (!c) return null;
+    if (!c.custom) return c;
+    const i = (state.custom || []).findIndex((x) => x.id === c.id);
+    if (i >= 0) { if (c.rec || c.mine) { c.rec = state.custom[i].rec && c.rec; state.custom[i] = c; } }
+    else state.custom = (state.custom || []).concat([c]);
+    if (enable) state.enabled[c.id] = true;
+    return c;
+  }
+  // a ready-made course for an opening name, if one fits; else one from the database
+  function courseForFamily(fam, color, o) {
+    const n = normName(fam);
+    const built = COURSES.find((cc) => !cc.course.custom && cc.course.side === color && (normName(cc.course.name).includes(n) || n.includes(normName(cc.course.name))));
+    if (built) return built.course;
+    if (!ODB.list) return null;
+    const hits = ODB.list.filter((x) => x.n === n).sort((a, b) => a.sans.length - b.sans.length);
+    const root = hits[0] || ODB.list.filter((x) => x.n.startsWith(n + " ")).sort((a, b) => a.sans.length - b.sans.length)[0];
+    return root ? buildDbCourse(root.sans, Object.assign({ side: color, rec: true }, o)) : null;
+  }
+  function courseForLine(sans, color, o) {
+    // a ready-made course counts only if it's mostly about this line (an Italian course isn't "the 1.e4 course")
+    const key = sans.join(" ");
+    const fit = (cc) => { const ls = cc.lines.filter((L) => L.side === color); return ls.length ? ls.filter((L) => L.moves.length > sans.length && L.moves.slice(0, sans.length).map((m) => m.san).join(" ") === key).length / ls.length : 0; };
+    const built = COURSES.filter((cc) => !cc.course.custom && cc.course.side === color).map((cc) => ({ cc, f: fit(cc) })).filter((x) => x.f >= 0.5).sort((a, b) => b.f - a.f || b.cc.lines.length - a.cc.lines.length)[0];
+    if (built) return built.cc.course;
+    return buildDbCourse(sans, Object.assign({ side: color, rec: true }, o));
+  }
+  function buildFromSearch(hit, side) {
+    if (!hit) return;
+    const c = buildDbCourse(hit.sans, { side: side || parityOf(hit.sans), name: hit.typed ? null : (hit.name + (side && side !== parityOf(hit.sans) ? ` (as ${side === "w" ? "White" : "Black"})` : "")) });
+    if (!c) { toast("The opening database isn't loaded yet."); return; }
+    saveCustom(c); touch(); rebuildCourses();
+    cSearch = ""; const inp = $("#c-search"); if (inp) inp.value = "";
+    toast(`Built "${c.name}": ${c.lines.length} line${c.lines.length === 1 ? "" : "s"} from the Lichess opening database`);
+    go("course-" + c.id);
+  }
+
+  /* ------------------------------------------------------------ Lichess account (for the opening explorer) */
+  const LI_KEY = "opening-gym-li", LI_CLIENT = "opening-gym";
+  function liGet() { try { return JSON.parse(localStorage.getItem(LI_KEY) || "null"); } catch (e) { return null; } }
+  function liSet(o) { try { if (o) localStorage.setItem(LI_KEY, JSON.stringify(o)); else localStorage.removeItem(LI_KEY); } catch (e) { /* storage off */ } }
+  const liToken = () => (liGet() || {}).token || "";
+  // OAuth needs a normal page we can come back to; inside an embedded preview only the token box works
+  const canOauth = () => /^https?:$/.test(location.protocol) && !window.claude && window.top === window && !!(window.crypto && crypto.subtle);
+  const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function liConnect() {
+    const ver = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const chal = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ver))));
+    const st = b64url(crypto.getRandomValues(new Uint8Array(12)));
+    try { sessionStorage.setItem("og-li-pkce", JSON.stringify({ ver, st, back: location.hash || "#prefs" })); } catch (e) { toast("This browser blocks the storage the Lichess login needs. Paste a token instead."); return; }
+    location.href = "https://lichess.org/oauth?" + new URLSearchParams({ response_type: "code", client_id: LI_CLIENT, redirect_uri: location.origin + location.pathname, code_challenge_method: "S256", code_challenge: chal, state: st });
+  }
+  async function liAccount(token) {
+    try { const r = await fetch("https://lichess.org/api/account", { headers: { Authorization: "Bearer " + token } }); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
+  }
+  async function liFinish() {
+    const q = new URLSearchParams(location.search), code = q.get("code"), stt = q.get("state");
+    if (!code && !q.get("error")) return;
+    let saved = null; try { saved = JSON.parse(sessionStorage.getItem("og-li-pkce") || "null"); sessionStorage.removeItem("og-li-pkce"); } catch (e) { /* none */ }
+    try { history.replaceState(null, "", location.pathname + ((saved && saved.back) || "#prefs")); } catch (e) { /* ok */ }
+    readRoute(); render();
+    if (!code || !saved || saved.st !== stt) { toast("Lichess wasn't connected."); return; }
+    try {
+      const r = await fetch("https://lichess.org/api/token", { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: saved.ver, redirect_uri: location.origin + location.pathname, client_id: LI_CLIENT }) });
+      const j = await r.json();
+      if (!j.access_token) throw new Error(j.error_description || "no token");
+      const acc = await liAccount(j.access_token);
+      liSet({ token: j.access_token, user: acc ? acc.username : "", at: Date.now() });
+      toast(`Lichess connected${acc ? " as " + acc.username : ""}`);
+      render(); refreshRecs({ quiet: true });
+    } catch (e) { toast("Couldn't finish connecting Lichess: " + ((e && e.message) || "error")); }
+  }
+  async function liDisconnect() {
+    const t = liToken(); liSet(null); render();
+    if (t) { try { await fetch("https://lichess.org/api/token", { method: "DELETE", headers: { Authorization: "Bearer " + t } }); } catch (e) { /* revoked locally anyway */ } }
+    toast("Lichess disconnected");
+  }
+  function renderLiPrefs() {
+    const li = liGet();
+    $("#s-li").textContent = li && li.token ? `Connected${li.user ? " as " + li.user : ""}. Rating-based recommendations are on.` : "Not connected.";
+    $("#s-li-btns").innerHTML = li && li.token ? `<button class="btn ghost" data-act="li-off">Disconnect</button>` : canOauth() ? `<button class="btn" data-act="li-on">Connect Lichess</button>` : `<span class="small">Inside this preview, use the token box below.</span>`;
+  }
+
+  /* ------------------------------------------------------------ rating-based picks (Lichess opening explorer) */
+  // decision points from Chess Scout: [colour, title, moves before, [[label, moves, tags]]]
+  const DECISIONS = [
+    ["w", "Your first move as White", "", [["1.e4", "e4"], ["1.d4", "d4"], ["1.c4 English", "c4"], ["1.Nf3 Reti", "Nf3"]]],
+    ["w", "After 1.e4 e5", "e4 e5", [["2.Nf3", "Nf3"], ["2.Nc3 Vienna Game", "Nc3"], ["2.f4 King's Gambit", "f4"], ["2.Bc4 Bishop's Opening", "Bc4"], ["Danish Gambit", "d4 exd4 c3"]]],
+    ["w", "After 1.e4 e5 2.Nf3 Nc6", "e4 e5 Nf3 Nc6", [["3.Bc4 Italian Game", "Bc4"], ["3.Bb5 Ruy Lopez", "Bb5"], ["3.d4 Scotch Game", "d4"], ["3.Nc3 Four Knights", "Nc3"], ["Scotch Gambit", "d4 exd4 Bc4"]]],
+    ["w", "Italian: after 3...Bc5", "e4 e5 Nf3 Nc6 Bc4 Bc5", [["4.c3", "c3"], ["4.d3 Giuoco Pianissimo", "d3"], ["4.O-O", "O-O"], ["4.b4 Evans Gambit", "b4"]]],
+    ["w", "Italian: after 3...Nf6", "e4 e5 Nf3 Nc6 Bc4 Nf6", [["4.Ng5", "Ng5"], ["4.d3", "d3"], ["4.d4", "d4"], ["4.Nc3", "Nc3"]]],
+    ["w", "Against the Sicilian", "e4 c5", [["Open Sicilian (2.Nf3)", "Nf3"], ["2.Nc3 Closed Sicilian", "Nc3"], ["2.c3 Alapin", "c3"], ["Smith-Morra Gambit", "d4 cxd4 c3"], ["2.f4 Grand Prix Attack", "f4"]]],
+    ["w", "Against the French", "e4 e6 d4 d5", [["3.e5 Advance", "e5"], ["3.Nc3", "Nc3"], ["3.Nd2 Tarrasch", "Nd2"], ["3.exd5 Exchange", "exd5"]]],
+    ["w", "Against the Caro-Kann", "e4 c6 d4 d5", [["3.e5 Advance", "e5"], ["3.Nc3", "Nc3"], ["3.exd5 Exchange", "exd5"], ["3.f3 Fantasy", "f3"]]],
+    ["w", "Against the Scandinavian", "e4 d5", [["2.exd5", "exd5"], ["2.e5", "e5"], ["2.Nc3", "Nc3"]]],
+    ["w", "After 1.d4 d5", "d4 d5", [["2.c4 Queen's Gambit", "c4"], ["2.Bf4 London System", "Bf4"], ["2.Nf3", "Nf3"], ["2.e3 Colle", "e3"], ["2.e4 Blackmar-Diemer Gambit", "e4"], ["2.Nc3 Jobava / Veresov", "Nc3"]]],
+    ["w", "After 1.d4 Nf6", "d4 Nf6", [["2.c4", "c4"], ["2.Bf4 London System", "Bf4"], ["2.Nf3", "Nf3"], ["2.Bg5 Trompowsky", "Bg5"], ["2.Nc3 Jobava London", "Nc3"]]],
+    ["b", "Against 1.e4", "e4", [["1...e5", "e5"], ["1...c5 Sicilian", "c5"], ["1...e6 French", "e6"], ["1...c6 Caro-Kann", "c6"], ["1...d5 Scandinavian", "d5"], ["1...d6 Pirc", "d6"], ["1...Nf6 Alekhine", "Nf6"], ["1...g6 Modern", "g6"]]],
+    ["b", "After 1.e4 e5 2.Nf3", "e4 e5 Nf3", [["2...Nc6", "Nc6"], ["2...Nf6 Petrov", "Nf6"], ["2...d6 Philidor", "d6"], ["2...f5 Latvian Gambit", "f5"], ["2...d5 Elephant Gambit", "d5"]]],
+    ["b", "Petrov: after 3.Nxe5", "e4 e5 Nf3 Nf6 Nxe5", [["3...d6", "d6"], ["3...Nc6 Stafford Gambit", "Nc6"], ["3...Nxe4", "Nxe4"]]],
+    ["b", "Against the Italian", "e4 e5 Nf3 Nc6 Bc4", [["3...Bc5 Giuoco Piano", "Bc5"], ["3...Nf6 Two Knights", "Nf6"], ["3...Be7 Hungarian", "Be7"], ["3...Nd4 Blackburne-Kostic", "Nd4"]]],
+    ["b", "Against 1.d4", "d4", [["1...d5", "d5"], ["1...Nf6", "Nf6"], ["1...e6", "e6"], ["1...f5 Dutch", "f5"], ["1...g6 Modern", "g6"], ["1...e5 Englund Gambit", "e5"]]],
+    ["b", "Against the Queen's Gambit", "d4 d5 c4", [["2...e6 QGD", "e6"], ["2...c6 Slav", "c6"], ["2...dxc4 QGA", "dxc4"], ["2...e5 Albin Countergambit", "e5"], ["2...Nc6 Chigorin", "Nc6"]]],
+    ["b", "Against 1.d4 Nf6 2.c4", "d4 Nf6 c4", [["2...e6", "e6"], ["2...g6 King's Indian / Grunfeld", "g6"], ["2...c5 Benoni", "c5"], ["2...e5 Budapest Gambit", "e5"], ["2...d6 Old Indian", "d6"]]],
+    ["b", "Benoni structure", "d4 Nf6 c4 c5 d5", [["3...b5 Benko Gambit", "b5"], ["3...e6 Modern Benoni", "e6"], ["3...e5 Czech Benoni", "e5"], ["3...d6", "d6"]]],
+    ["b", "Against the London", "d4 d5 Bf4", [["2...Nf6", "Nf6"], ["2...c5", "c5"], ["2...e6", "e6"], ["2...Bf5", "Bf5"]]],
+    ["b", "Against 1.c4", "c4", [["1...e5", "e5"], ["1...Nf6", "Nf6"], ["1...c5 Symmetrical", "c5"], ["1...e6", "e6"], ["1...c6", "c6"]]],
+  ];
+  const LI_GROUPS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+  const groupFor = (r) => (r < 1000 ? 0 : Math.max(...LI_GROUPS.filter((g) => g && g <= r)));
+  const groupLabel = (g) => { const i = LI_GROUPS.indexOf(g); return g === 0 ? "under 1000" : i === LI_GROUPS.length - 1 ? g + "+" : `${g}-${LI_GROUPS[i + 1] - 1}`; };
+  function toLichess(r, site, speed) {
+    if (site === "lichess" || !r) return r;
+    return Math.max(400, Math.round(speed === "rapid" ? 0.55 * r + 990 : speed === "daily" ? 0.6 * r + 880 : 0.65 * r + 770));
+  }
+  // your level: the speed you play most and your latest rating in it (Chess.com ratings converted to Lichess)
+  function myLevel() {
+    const man = state.settings.myRating;
+    if (lastAnalysis && lastAnalysis.an.games.length) {
+      const gs = lastAnalysis.an.games.filter((g) => g.r > 0);
+      const cnt = {}; gs.forEach((g) => (cnt[g.speed] = (cnt[g.speed] || 0) + 1));
+      // the speed you play most; bullet only if that's nearly all you play (openings matter less there)
+      const speed = Object.keys(cnt).sort((a, b) => (cnt[b] - (b === "bullet" ? 9 : 0)) - (cnt[a] - (a === "bullet" ? 9 : 0)))[0];
+      if (speed) {
+        const latest = gs.filter((g) => g.speed === speed).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+        const site = /lichess\.org/.test(latest.link) ? "lichess" : /chess\.com/.test(latest.link) ? "chesscom" : gmSite();
+        const lr = toLichess(latest.r, site, speed);
+        return { speed, r: latest.r, site, lr, grp: groupFor(lr) };
+      }
+    }
+    if (man && man.r) { const lr = toLichess(+man.r, man.site || "lichess", man.speed || "blitz"); return { speed: man.speed || "blitz", r: +man.r, site: man.site || "lichess", lr, grp: groupFor(lr) }; }
+    return null;
+  }
+  const LI_SPEED = { bullet: "bullet", blitz: "blitz", rapid: "rapid", classical: "classical", daily: "correspondence" };
+  const toUcis = (sans) => { const b = new E.Board(); return sans.map((s) => { const m = b.parse(s); b.push(m); return E.uci(m); }); };
+  async function explorerAt(sans, speed, grp) {
+    const p = new URLSearchParams({ variant: "standard", fen: E.START_FEN, moves: "12", topGames: "0", recentGames: "0", speeds: LI_SPEED[speed] || "blitz", ratings: String(grp) });
+    if (sans.length) p.set("play", toUcis(sans).join(","));
+    const url = "https://explorer.lichess.ovh/lichess?" + p.toString(), key = "lix:" + url;
+    const c = await IDB.get(key); if (c && Date.now() - c.at < 7 * 86400000) return c.d;
+    let r;
+    try { r = await fetch(url, { headers: { Authorization: "Bearer " + liToken(), Accept: "application/json" } }); }
+    catch (e) { const e2 = new Error("Couldn't reach the Lichess opening explorer from this page."); e2.net = true; throw e2; }
+    if (r.status === 401) { const e = new Error("Lichess says the token is no longer valid. Connect again in Settings."); e.auth = true; throw e; }
+    if (r.status === 429) { const e = new Error("Lichess asks us to slow down; try again in a minute."); e.rate = true; throw e; }
+    if (!r.ok) throw new Error("Lichess explorer: HTTP " + r.status);
+    const j = await r.json(), d = { white: j.white || 0, draws: j.draws || 0, black: j.black || 0 };
+    IDB.set(key, { at: Date.now(), d });
+    return d;
+  }
+  const scoreFor = (d, white) => { const n = d.white + d.draws + d.black; return n ? { n, s: 100 * ((white ? d.white : d.black) + d.draws / 2) / n } : { n: 0, s: null }; };
+  function verdictOf(diff, n) {
+    if (n < 150 || diff == null) return "Not enough games";
+    if (Math.abs(diff) < Math.max(1, 100 / Math.sqrt(n))) return "About average";
+    return diff >= 3 ? "Works well" : diff > 0 ? "Slightly better" : diff <= -3 ? "Struggles" : "Slightly worse";
+  }
+  let ELO = { running: false, msg: "", at: null };
+  async function eloRecs(lvl, progress) {
+    const games = lastAnalysis ? lastAnalysis.an.games : [];
+    const colorN = { w: games.filter((g) => g.color === "w").length, b: games.filter((g) => g.color === "b").length };
+    const reach = (color, pre) => games.filter((g) => g.color === color && g.sans.slice(0, pre.length).join(" ") === pre.join(" ")).length;
+    const always = games.length ? ["", "e4", "d4"] : ["", "e4", "d4", "e4 e5", "d4 d5"];
+    const chosen = DECISIONS.map((d) => ({ d, pre: d[2] ? d[2].split(" ") : [], cnt: reach(d[0], d[2] ? d[2].split(" ") : []) }))
+      .filter((x) => always.includes(x.d[2]) || x.cnt >= Math.max(5, 0.04 * (colorN[x.d[0]] || 1)))
+      .sort((a, b) => b.cnt - a.cnt).slice(0, 9);
+    const out = [];
+    let done = 0;
+    for (const x of chosen) {
+      const [color, title, , options] = x.d, white = color === "w";
+      const base = scoreFor(await explorerAt(x.pre, lvl.speed, lvl.grp), white);
+      const rows = [];
+      for (const [label, cont] of options) {
+        const line = x.pre.concat(cont.split(" "));
+        let d; try { d = await explorerAt(line, lvl.speed, lvl.grp); } catch (e) { if (e.auth || e.rate || e.net) throw e; continue; }
+        const sc = scoreFor(d, white), diff = sc.s != null && base.s != null ? sc.s - base.s : null;
+        const mine = games.filter((g) => g.color === color && g.sans.slice(0, line.length).join(" ") === line.join(" "));
+        const pf = perf(); mine.forEach((g) => addPerf(pf, g));
+        const personal = pf.n >= 8 ? clamp(vsRating(pf) / 5, -3, 3) * Math.min(1, pf.n / 30) : 0;
+        const v = verdictOf(diff, sc.n);
+        rows.push({ label, line, n: sc.n, s: sc.s, diff, v, rank: (diff == null ? -5 : diff) + personal - (v === "Struggles" || v === "Slightly worse" ? 2 : 0) - (sc.n < 150 ? 10 : 0), mineN: pf.n });
+      }
+      rows.sort((a, b) => b.rank - a.rank);
+      const top = rows[0];
+      if (top && top.n >= 150 && top.diff != null && top.diff >= 1) out.push({ color, title, top, rows, cnt: x.cnt, base });
+      done++; if (progress) progress(done / chosen.length);
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------ recommendations: built straight into Openings */
+  const recItems = () => ((state.recs && state.recs.items) || []).filter((x) => byId.get(x.id));
+  let RECS_BUSY = false;
+  async function refreshRecs(o) {
+    o = o || {};
+    if (RECS_BUSY) return;
+    const lvl = myLevel(), useElo = !!liToken() && !!lvl;
+    if (!lastAnalysis && !useElo) { if (!o.quiet) toast("Get your games on My games first, or connect Lichess and enter your rating."); return; }
+    if (o.quiet && state.recs && state.recs.sig === recSig() && !o.force) return;
+    RECS_BUSY = true; ELO.msg = "Looking at your games..."; renderRecsBusy();
+    try {
+      await loadOdb();
+      const items = [], add = (c, why, src, color, pri) => { if (!c || items.some((x) => x.id === c.id)) return; items.push({ id: c.id, why, src, color: color || c.side, pri: pri || 0, c }); };
+      if (lastAnalysis) {
+        const { an, rep } = lastAnalysis;
+        const mine = repertoireCourse(an, 3);
+        if (mine) { mine.rec = true; add(mine, `Your own most-played lines from ${an.games.length} games, so your usual moves become automatic.`, "mine"); }
+        for (const [key, color, label] of [["w", "w", "as White"], ["e4", "b", "as Black against 1.e4"], ["d4", "b", "as Black against 1.d4"]]) {
+          const top = [...rep.groups[key].entries()].filter(([nm, p]) => p.n >= 5 && !GENERIC.test(nm) && nm !== "Unknown").sort((a, b) => b[1].n - a[1].n)[0];
+          if (top) add(courseForFamily(top[0], color), `${top[0]} is your most common opening ${label}: ${top[1].n} games, you score ${Math.round(score(top[1]))}%.`, "games", color, 1);
+        }
+        const weak = [];
+        for (const key of ["w", "e4", "d4"]) for (const [nm, p] of rep.groups[key]) if (p.n >= 8 && vsRating(p) <= -5 && !GENERIC.test(nm) && nm !== "Unknown") weak.push({ nm, p, color: key === "w" ? "w" : "b" });
+        weak.sort((a, b) => vsRating(a.p) - vsRating(b.p)).slice(0, 2).forEach((x) => add(courseForFamily(x.nm, x.color), `A weak spot: in ${x.p.n} games of the ${x.nm} you score ${Math.abs(vsRating(x.p)).toFixed(0)} points per 100 games below what your rating predicts.`, "games", x.color, 3));
+        rep.trouble.slice(0, 2).forEach((t) => {
+          const sans = t.key.split(" "), hit = odbNameOf(sans);
+          add(courseForLine(sans, t.color, { name: `${hit ? hit.name : "Opponent's line"} (as ${t.color === "w" ? "White" : "Black"})` }), `Opponents' ${E.numbered(sans.slice(-1), sans.length - 1)} hurts you: ${Math.round(score(t.p))}% in ${t.p.n} games. This course has the answers.`, "games", t.color, 4);
+        });
+      }
+      ELO.err = ""; let elo = (state.recs && state.recs.elo) || null;
+      if (useElo) {
+        ELO.msg = `Asking the Lichess opening database how openings score at ${groupLabel(lvl.grp)} (${lvl.speed})...`; renderRecsBusy();
+        try {
+          const res = await eloRecs(lvl, (p) => { ELO.msg = `Asking the Lichess opening database: ${Math.round(100 * p)}%`; renderRecsBusy(); });
+          elo = { lvl, rows: res.map((x) => ({ color: x.color, title: x.title, base: x.base.s, rows: x.rows.map((r) => ({ label: r.label, n: r.n, s: r.s, diff: r.diff, v: r.v })) })) };
+          // the clearest wins first, and no more than four: a short list you'll act on beats a long one
+          res.slice().sort((a, b) => b.top.diff - a.top.diff).slice(0, 4).forEach((x) => {
+            const t = x.top, c = courseForLine(t.line, x.color);
+            add(c, `${x.title}: at ${groupLabel(lvl.grp)} on Lichess (${lvl.speed}), ${t.label} scores ${t.s.toFixed(1)}% for ${x.color === "w" ? "White" : "Black"}, ${t.diff >= 0 ? "+" : ""}${t.diff.toFixed(1)} above an average game from that position (${t.n.toLocaleString()} games).`, "rating", x.color, 2);
+          });
+        } catch (e) { ELO.err = (e && e.message) || "Lichess didn't answer."; }
+      }
+      // a short list you'll act on: your repertoire, your main openings, then rating picks, weak spots and problem replies
+      items.sort((a, b) => a.pri - b.pri); items.length = Math.min(items.length, 8);
+      items.forEach((x) => { saveCustom(x.c); delete x.c; delete x.pri; });
+      // drop old auto-built courses that never made it into your practice
+      const keep = new Set(items.map((x) => x.id));
+      state.custom = (state.custom || []).filter((c) => !c.rec || keep.has(c.id) || state.enabled[c.id] || Object.keys(state.cards).some((k) => k.startsWith(c.id + "|")));
+      state.recs = { at: Date.now(), items, sig: recSig(), elo: useElo ? elo : null };
+      touch(); rebuildCourses();
+      if (!o.quiet) toast(items.length ? `${items.length} recommended course${items.length === 1 ? "" : "s"} ready in Openings` : "No recommendations yet: play a few more games.");
+    } finally {
+      RECS_BUSY = false; ELO.msg = "";
+      if (route === "courses" || route === "today") render();
+    }
+  }
+  const recSig = () => (lastAnalysis ? lastAnalysis.an.user + ":" + lastAnalysis.an.games.length : "") + "|" + (liToken() ? "li" : "") + "|" + JSON.stringify(state.settings.myRating || null);
+  function renderRecsBusy() { const el = $("#c-recs-st"); if (el) el.textContent = ELO.msg || ""; }
+
+  function courseCard(cc, extra) {
+    const c = cc.course, s = courseStats(cc), on = !!state.enabled[c.id];
+    const sideTxt = c.lines.some((l) => (l.side || c.side) !== c.side) ? "Both" : c.side === "w" ? "White" : "Black";
+    return `<article class="card ${on ? "on" : ""}">
         <header><span class="side s-${sideTxt.toLowerCase()}">${sideTxt}</span><span class="lvl">${esc(c.level)}</span></header>
         <h3><a href="#course-${esc(c.id)}">${esc(c.name)}</a></h3>
-        <p>${esc(c.blurb)}</p>
-        <p class="tags">${c.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</p>
-        <div class="prog"><span class="bar"><i style="width:${(100 * s.learned / Math.max(1, s.total)).toFixed(1)}%"></i><i class="b2" style="width:${(100 * s.learning / Math.max(1, s.total)).toFixed(1)}%"></i></span><small>${s.learned} learned, ${s.learning} learning, ${s.fresh} new - ${c.lines.length} lines</small></div>
-        <footer><button class="btn ${on ? "ghost" : ""}" data-act="toggle" data-c="${esc(c.id)}">${on ? "In daily practice" : "Add to daily practice"}</button><a class="btn ghost" href="#course-${esc(c.id)}">Open</a></footer>
+        ${extra || `<p>${esc(c.blurb)}</p>`}
+        <div class="prog"><span class="bar"><i style="width:${(100 * s.learned / Math.max(1, s.total)).toFixed(1)}%"></i><i class="b2" style="width:${(100 * s.learning / Math.max(1, s.total)).toFixed(1)}%"></i></span><small>${s.learned} learned, ${s.learning} learning, ${s.fresh} new - ${c.lines.length} line${c.lines.length === 1 ? "" : "s"}</small></div>
+        <footer><button class="btn ${on ? "ghost" : ""} sm" data-act="toggle" data-c="${esc(c.id)}">${on ? "In daily practice" : "Add to daily practice"}</button><a class="btn ghost sm" href="#course-${esc(c.id)}">Open</a></footer>
       </article>`;
-    }).join("") || `<p class="empty">No course matches. Try another filter.</p>`;
+  }
+  const SRC_LABEL = { mine: "Your repertoire", games: "From your games", rating: "At your rating" };
+  let SEARCH_HITS = [];
+  function renderSearch() {
+    const box = $("#c-results"), q = cSearch.trim();
+    box.hidden = !q; $("#c-home").hidden = !!q;
+    if (!q) return;
+    const n = normName(q), words = n.split(" ");
+    const built = COURSES.filter((cc) => { const c = cc.course; const t = normName(c.name + " " + c.blurb + " " + c.tags.join(" ") + " " + c.lines.map((l) => l.name).join(" ")); return words.every((w) => t.includes(w)); }).slice(0, 6);
+    SEARCH_HITS = ODB.list ? odbSearch(q, 8) : [];
+    const rowDb = (h, i) => {
+      const side = parityOf(h.sans), id = "db-" + side + hash(h.key), have = byId.get(id), other = side === "w" ? "b" : "w";
+      return `<li><div><b>${esc(h.name)}</b>${h.eco ? ` <small style="display:inline">${esc(h.eco)}</small>` : ""}<small>${esc(E.numbered(h.sans.slice(0, 12)))}${h.sans.length > 12 ? " ..." : ""}</small></div>
+        <div class="row" style="margin:0;justify-content:flex-end">${have ? `<a class="btn ghost sm" href="#course-${esc(id)}">Open course</a>` : `<button class="btn ${i === 0 && !built.length ? "" : "ghost "}sm" data-act="db-build" data-i="${i}">Build for ${side === "w" ? "White" : "Black"}</button>`}<button class="lnk small" data-act="db-build" data-i="${i}" data-s="${other}">or ${other === "w" ? "White" : "Black"}: play against it</button></div></li>`;
+    };
+    box.innerHTML = `${built.length ? `<h3>Ready-made courses</h3><ul class="res-list">${built.map((cc) => `<li><div><a href="#course-${esc(cc.course.id)}"><b>${esc(cc.course.name)}</b></a><small>${esc(cc.course.side === "w" ? "White" : "Black")} - ${cc.lines.length} lines - ${esc(cc.course.blurb.slice(0, 110))}${cc.course.blurb.length > 110 ? "..." : ""}</small></div><a class="btn ghost sm" href="#course-${esc(cc.course.id)}">Open</a></li>`).join("")}</ul>` : ""}
+      <h3 style="margin-top:${built.length ? 18 : 0}px">${built.length ? "Or build one from" : "Build a course from"} the Lichess opening database</h3>
+      ${!ODB.list ? `<p class="small">Loading the opening database...</p>` : SEARCH_HITS.length ? `<p class="small">One click builds a full course: one move for you in every position and the opponent's main replies, as named theory. ${ODB.full ? `${ODB.list.length.toLocaleString()} named openings.` : "Only the small built-in list is available here (the full database couldn't be reached)."} Press Enter to build the top match.</p><ul class="res-list">${SEARCH_HITS.map(rowDb).join("")}</ul>` : `<p class="empty">No opening called "${esc(q)}". Try fewer words, another spelling, or type the moves (for example <b>e4 e5 f4</b>).</p>`}`;
+  }
+
+  let cFilter = "all", cSearch = "";
+  function renderCourses() {
+    if (!ODB.list || !ODB.full) loadOdb().then(() => { if (route === "courses" && cSearch.trim()) renderSearch(); });
+    renderSearch();
+    if (cSearch.trim()) return;
+    // your daily practice
+    const en = enabledCourses(), due = dueIds().length, fresh = Math.min(newLeft(), newIds(null, 999).length);
+    $("#c-mine").innerHTML = `<div class="head-row"><h3 style="margin:0">Your daily practice</h3>${en.length ? `<button class="btn sm" data-act="daily" ${due + fresh ? "" : "disabled"}>${due + fresh ? `Practise now (${due + fresh})` : "All done today"}</button>` : ""}</div>` +
+      (en.length ? `<ul class="mine-list">${en.map((cc) => { const s = courseStats(cc); return `<li><a href="#course-${esc(cc.course.id)}">${esc(cc.course.name)}</a><span class="bar"><i style="width:${(100 * (s.learned + s.learning * 0.4) / Math.max(1, s.total)).toFixed(1)}%"></i></span><small>${s.learned + s.learning}/${s.total}${s.due ? ` - ${s.due} due` : ""}</small></li>`; }).join("")}</ul><p class="small">Moves come back just before you'd forget them. Remove a course from its page.</p>`
+        : `<p class="small" style="margin-bottom:0">Nothing yet. Add a course below (one for White and one for Black is a good start), or search any opening above and a course is built for you.</p>`);
+    // recommended
+    const recs = recItems(), lvl = myLevel(), li = liToken();
+    let rh = `<div class="head-row"><h3 style="margin:0">Recommended for you</h3>${lastAnalysis || (li && lvl) ? `<button class="btn ghost sm" data-act="recs-refresh" ${RECS_BUSY ? "disabled" : ""}>${recs.length ? "Refresh" : "Find openings for me"}</button>` : ""}</div><p class="small" id="c-recs-st" aria-live="polite">${esc(ELO.msg || "")}</p>`;
+    if (recs.length) rh += `<div class="rec">${recs.map((x) => courseCard(byId.get(x.id), `<p><span class="badge">${esc(SRC_LABEL[x.src] || "For you")}</span></p><p class="why">${esc(x.why)}</p>`)).join("")}</div>`;
+    else if (!lastAnalysis) rh += `<p class="small">Get your games on <a href="#games">My games</a> and courses that fit them are built here automatically: your own repertoire, your most-played openings and the lines that cost you points.</p>`;
+    else if (!RECS_BUSY) rh += `<p class="small">Press "Find openings for me" to build courses from your games.</p>`;
+    if (ELO.err) rh += `<p class="small" style="color:var(--no)">${esc(ELO.err)}</p>`;
+    if (!li) rh += `<p class="small">For picks based on how each opening scores at your rating, <a href="#prefs">connect Lichess in Settings</a> (free, nothing is posted).</p>`;
+    else if (!lvl) rh += `<div class="row" style="align-items:center"><label class="small" for="c-rating">Your rating</label><input type="number" id="c-rating" min="400" max="3200" step="10" style="width:7em" value="${esc((state.settings.myRating || {}).r || "")}"><select id="c-rspeed">${["blitz", "rapid", "classical", "bullet", "daily"].map((s) => `<option ${((state.settings.myRating || {}).speed || "blitz") === s ? "selected" : ""}>${s}</option>`).join("")}</select><select id="c-rsite"><option value="lichess">on Lichess</option><option value="chesscom" ${(state.settings.myRating || {}).site === "chesscom" ? "selected" : ""}>on Chess.com</option></select><button class="btn sm" data-act="rating-go">Recommend</button></div>`;
+    const elo = state.recs && state.recs.elo;
+    if (li && lvl && elo && elo.rows.length) rh += `<details><summary class="small">How each choice scores at your level (Lichess ${esc(groupLabel(elo.lvl.grp))}, ${esc(elo.lvl.speed)}${elo.lvl.site === "chesscom" ? `; your Chess.com ${elo.lvl.r} is about ${elo.lvl.lr} on Lichess` : ""})</summary>${elo.rows.map((x) => `<h4>${esc(x.title)} <small class="small">(you are ${x.color === "w" ? "White" : "Black"}; an average game from here scores ${x.base != null ? x.base.toFixed(1) : "-"}%)</small></h4><div class="scroll"><table class="stack"><thead><tr><th>Move</th><th>Games</th><th>Score</th><th>vs average</th><th>Verdict</th></tr></thead><tbody>${x.rows.map((r, i) => `<tr><td>${i === 0 ? "<b>" : ""}${esc(r.label)}${i === 0 ? "</b>" : ""}</td><td>${r.n.toLocaleString()}</td><td>${r.s != null ? r.s.toFixed(1) : "-"}</td><td class="${r.diff > 0.9 ? "pos" : r.diff < -0.9 ? "neg" : ""}">${r.diff != null ? (r.diff >= 0 ? "+" : "") + r.diff.toFixed(1) : "-"}</td><td>${esc(r.v)}</td></tr>`).join("")}</tbody></table></div>`).join("")}</details>`;
+    $("#c-recs").innerHTML = rh;
+    // all courses
+    const list = COURSES.filter((cc) => {
+      const c = cc.course;
+      if (cFilter === "w") return c.side === "w";
+      if (cFilter === "b") return c.side === "b";
+      if (cFilter === "pack") return c.kind === "pack" && !c.custom;
+      if (cFilter === "mine") return !!c.custom;
+      return !c.rec || state.enabled[c.id];
+    });
+    $$("#c-filter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === cFilter));
+    $("#c-list").innerHTML = list.map((cc) => courseCard(cc)).join("") || `<p class="empty">${cFilter === "mine" ? "Courses you build or that are built for you show up here." : "No course matches."}</p>`;
+    const o = ootd();
+    $("#t-ootd").innerHTML = `<h3>Opening of the day</h3><p><b>${esc(o.cc.course.name)}: ${esc(o.L.name)}</b></p><p class="mv">${esc(E.numbered(o.L.moves.map((m) => m.san)))}</p><button class="btn ghost" data-act="study" data-c="${esc(o.cc.course.id)}" data-l="${o.L.idx}">Study this line</button>`;
+    const qd = state.quiz[dayKey(TODAY())];
+    $("#t-quiz").textContent = qd && qd.done ? `Today's quiz: ${qd.score}/5. New questions tomorrow.` : "Five positions from famous openings. Can you name them?";
   }
 
   let studyPos = { c: null, l: 0, ply: 0 }, studyAnim = false;
@@ -2732,7 +3223,7 @@
     const c = cc.course, s = courseStats(cc), on = !!state.enabled[c.id];
     if (studyPos.c !== id) studyPos = { c: id, l: 0, ply: Math.min(cc.lines[0].moves.length, cc.lines[0].start || 0) };
     const L = cc.lines[studyPos.l];
-    $("#co-head").innerHTML = `<p class="crumb"><a href="#courses">Courses</a></p><h2>${esc(c.name)}</h2><p>${esc(c.blurb)}</p>
+    $("#co-head").innerHTML = `<p class="crumb"><a href="#courses">Openings</a></p><h2>${esc(c.name)}</h2><p>${esc(c.blurb)}</p>
       <div class="row"><button class="btn" data-act="course-practice" data-c="${esc(id)}">${s.due ? `Review ${s.due} due` : "Learn new moves"}</button>
       <button class="btn ghost" data-act="toggle" data-c="${esc(id)}">${on ? "Remove from daily practice" : "Add to daily practice"}</button>
       ${c.custom ? `<button class="btn ghost danger" data-act="del-custom" data-c="${esc(id)}">Delete this course</button>` : ""}</div>
@@ -2744,6 +3235,7 @@
     if (studyEx) { CB.set(studyEx.board.copy(), L.side, studyEx.last, { anim: studyEx.anim }); studyEx.anim = false; }
     else CB.set(b, L.side, last, { anim: studyAnim });
     studyAnim = false;
+    assist("study", studyEx ? studyEx.board : b, { ply: studyEx ? studyEx.base + studyEx.sans.length : studyPos.ply, orient: L.side });
     $("#co-title").textContent = L.name;
     $("#co-moves").innerHTML = L.moves.map((m, i) => `${i % 2 === 0 ? `<span class="num">${i / 2 + 1}.</span>` : ""}<button class="mv ${i === studyPos.ply - 1 ? "cur" : ""} ${(i % 2 === 0) === (L.side === "w") && i >= L.start ? "mine" : ""}" data-act="jump" data-p="${i + 1}">${esc(m.san)}</button>`).join(" ");
     const cm = studyPos.ply > 0 ? L.moves[studyPos.ply - 1].comment : "";
@@ -2769,7 +3261,7 @@
       const pct = S.done ? Math.round(100 * S.ok / S.done) : 0;
       box.innerHTML = S.kind === "line"
         ? `<h3>Line complete</h3><p class="big">${S.ok}/${S.done}</p><p>${S.mistakes.length ? "To review: " + esc(S.mistakes.join(", ")) : "Perfect run!"}</p><div class="row"><button class="btn" data-act="line-again">Drill again</button><a class="btn ghost" href="#course-${esc(S.cc.course.id)}">Back to course</a></div>`
-        : `<h3>Session complete</h3><p class="big">${S.ok}/${S.done}</p><p>${pct}% correct first time or after one slip. ${dueIds().length ? dueIds().length + " still due." : "Nothing else due today."}</p><p class="small">Due tomorrow: ${forecast(1)[1]}</p><div class="row"><button class="btn" data-act="daily">Keep going</button><a class="btn ghost" href="#today">Back to today</a></div>`;
+        : `<h3>Session complete</h3><p class="big">${S.ok}/${S.done}</p><p>${pct}% correct first time or after one slip. ${dueIds().length ? dueIds().length + " still due." : "Nothing else due today."}</p><p class="small">Due tomorrow: ${forecast(1)[1]}</p><div class="row"><button class="btn" data-act="daily">Keep going</button><a class="btn ghost" href="#today">Back to Home</a></div>`;
       renderTop();
       return;
     }
@@ -2820,6 +3312,7 @@
     const st = state.settings;
     $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false; $("#s-vol").value = st.vol != null ? st.vol : 0.8; $("#s-vol").disabled = st.sound === false;
     $$("#s-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === st.theme));
+    renderEngPrefs(); renderLiPrefs();
     $("#s-store").textContent = store.mode === "account" ? "Your progress is saved to your Claude account, so it follows you between devices." : "Your progress is saved in this browser only. Use backups to move it.";
   }
 
@@ -2830,7 +3323,7 @@
     if (!q) {
       const k = dayKey(TODAY());
       if (!quiz.saved) { quiz.saved = true; const prev = state.quiz[k]; state.quiz[k] = { done: true, score: Math.max(quiz.score, prev && prev.score || 0) }; touch(); }
-      $("#q-area").innerHTML = `<h3>Quiz done</h3><p class="big">${quiz.score}/5</p><p>New positions tomorrow. Study any line you missed from its course.</p><div class="row"><button class="btn" data-act="quiz-again">Try again</button><a class="btn ghost" href="#today">Back to today</a></div>`;
+      $("#q-area").innerHTML = `<h3>Quiz done</h3><p class="big">${quiz.score}/5</p><p>New positions tomorrow. Study any line you missed from its course.</p><div class="row"><button class="btn" data-act="quiz-again">Try again</button><a class="btn ghost" href="#today">Back to Home</a></div>`;
       QB.set(new E.Board(), "w", null, {});
       return;
     }
@@ -2841,11 +3334,20 @@
       <div class="opts">${q.opts.map((o) => `<button class="btn ghost opt" data-act="quiz-pick" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><p id="q-fb" class="small"></p>`;
   }
 
+  let GT = "overview";
   function renderGames() {
     renderGmSite();
-    $("#gm-explore").hidden = !lastAnalysis; $("#gm-list").hidden = !lastAnalysis;
-    if (lastAnalysis) { renderExplorer(); renderGmList(); }
-    const r = lastAnalysis, out = $("#gm-out");
+    const r = lastAnalysis, has = !!r || REV.list.length > 0 || !!state.profile;
+    $("#gm-an").hidden = !r;
+    $("#gm-tabs").hidden = !has;
+    if (!r && (GT === "tree" || (GT === "games" && !REV.list.length))) GT = "overview";
+    $$("#gm-tabs button").forEach((b) => { b.setAttribute("aria-selected", b.dataset.t === GT); b.hidden = (b.dataset.t === "tree" && !r) || (b.dataset.t === "games" && !r && !REV.list.length);  });
+    $$("#v-games [data-gt]").forEach((el) => (el.hidden = !has || el.dataset.gt !== GT));
+    $("#gm-explore").hidden = !r; $("#gm-list").hidden = !r;
+    if (r && GT === "tree") renderExplorer();
+    if (r && GT === "games") renderGmList();
+    renderRvHub();
+    const out = $("#gm-out");
     if (state.profile && !r) {
       const p = state.profile;
       out.innerHTML = `<section class="panel"><h3>${esc(p.player.name)} (${esc(p.player.site)}) - from Chess Scout</h3>
@@ -2858,7 +3360,7 @@
     const grp = (m, min) => [...m.entries()].filter(([, p]) => p.n >= min).sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, p]) => row(k, p)).join("");
     const st = r.rep;
     out.innerHTML = `
-      <section class="panel"><h3>${esc(r.an.user)}: ${r.an.games.length} games analysed</h3>
+      <section class="panel"><h3>${esc(r.an.user)}: results from ${r.an.games.length} games</h3>
         <p class="small">Score = points per 100 games (win 1, draw half). vs rating = extra points per 100 games compared with what the ratings predicted.</p>
         ${tbl(row("All games", st.all) + row("As White", st.w) + row("As Black", st.bl) + Object.entries(st.speeds).sort((a, b) => b[1].n - a[1].n).map(([k, p]) => row(k[0].toUpperCase() + k.slice(1), p)).join(""))}</section>
       <section class="panel"><h3>Your style: ${esc(st.arche)}</h3>
@@ -2870,12 +3372,9 @@
         <h4>As Black against 1.d4</h4>${tbl(grp(st.groups.d4, 3))}</section>
       <section class="panel"><h3>Opponent replies that hurt you</h3>
         ${st.trouble.length ? `<ul class="plain">${st.trouble.map((t) => `<li><b>${esc(E.numbered(t.key.split(" ")))}</b> - ${t.p.n} games, you score ${Math.round(score(t.p))} (${t.diff.toFixed(0)} vs your usual) as ${t.color === "w" ? "White" : "Black"}</li>`).join("")}</ul>` : `<p>Nothing stands out: no reply hurts you much more than average.</p>`}</section>
-      <section class="panel"><h3>Courses that match your games</h3>
-        ${st.matches.length ? `<ul class="plain">${st.matches.slice(0, 5).map((m) => `<li><a href="#course-${esc(m.cc.course.id)}">${esc(m.cc.course.name)}</a> - your games reach its positions in ${m.games} games ${state.enabled[m.cc.course.id] ? "(in your practice)" : `<button class="btn ghost sm" data-act="toggle" data-c="${esc(m.cc.course.id)}">Add</button>`}</li>`).join("")}</ul>` : `<p>None of the built-in courses match your games yet - browse Courses for ideas.</p>`}</section>
-      <section class="panel"><h3>Turn your games into training</h3><p>Build a course from your own most-played lines so your usual moves become automatic.</p>
-        <button class="btn" data-act="build-mine">Build "My repertoire" course</button></section>
-      <section class="panel"><h3>Check your games for blunders and brilliant moves</h3><p>Game review runs Stockfish over every move: accuracy, best moves, blunders and the chances you missed. Your mistakes become practice positions.</p>
-        <div class="row"><button class="btn" data-act="all-go">Analyse all my games</button><a class="btn ghost" href="#review">Open game review</a></div><p class="small">It runs in the background: keep using the app or another tab, and you'll see progress at the top.</p></section>`;
+      <section class="panel"><h3>Openings for you</h3>${(() => { const recs = recItems(); return recs.length
+        ? `<p>${recs.length} course${recs.length === 1 ? " is" : "s are"} built from these games and waiting in Openings: ${recs.slice(0, 4).map((x) => `<a href="#course-${esc(x.id)}">${esc(byId.get(x.id).course.name)}</a>`).join(", ")}${recs.length > 4 ? " and more" : ""}.</p><a class="btn ghost" href="#courses">See them in Openings</a>`
+        : RECS_BUSY ? `<p class="small">Building courses from your games...</p>` : `<p class="small">Courses that fit these games are built in Openings.</p><button class="btn ghost" data-act="recs-refresh">Build them now</button>`; })()}</section>`;
   }
 
   /* ------------------------------------------------------------ events */
@@ -2883,7 +3382,7 @@
     const nav = e.target.closest(".nav a");
     if (nav) {
       const h = nav.getAttribute("href");
-      if (h === "#review" && RV && route === "review") { RV = null; render(); }
+      if (h === "#games" && route === "review") RV = null;
       if (h === "#puzzles" && (PZ || LP) && route === "puzzles") { PZ = null; if (LP) clearInterval(LP.timer); LP = null; render(); }
     }
     const el = e.target.closest("[data-act]"); if (!el) return;
@@ -2904,7 +3403,7 @@
     else if (a === "an-mode") {
       if (!AN) newAnalysis();
       if (el.dataset.m === "play") { AN.setup = true; stopLive(); renderAnalysis(); }
-      else { if (AN.setup) AN.setup = false; else if (AN.play) { AN.play = null; AN.mode = "analyse"; AN.engine = true; AN.resigned = null; } anAfter(false); }
+      else { if (AN.setup) AN.setup = false; else if (AN.play) { AN.play = null; AN.mode = "analyse"; AN.resigned = null; } anAfter(false); }
     }
     else if (a === "an-side") { state.settings.botSide = el.dataset.s; touch(); renderAnalysis(); }
     else if (a === "an-start") { const sd = state.settings.botSide || "w", side = sd === "r" ? (Math.random() < 0.5 ? "w" : "b") : sd; openAnalysis({ play: { side, level: clamp(+state.settings.botLevel || 4, 1, 10) } }); }
@@ -2954,7 +3453,6 @@
     else if (a === "xp-back") { EXP.path.pop(); renderExplorer(); }
     else if (a === "xp-reset") { EXP.path = []; renderExplorer(); }
     else if (a === "xp-analyse") openAnalysis({ sans: EXP.path.slice(), orient: EXP.color, note: "From your opening explorer." });
-    else if (a === "start-hide") { state.settings.hideStart = true; touch(); renderStart(); }
     else if (a === "keys") showKeys();
     else if (a === "keys-close") $("#keys-help").hidden = true;
     else if (a === "rv-go") rvGo(+el.dataset.p);
@@ -2964,7 +3462,7 @@
     else if (a === "rv-key") rvKey(+el.dataset.d);
     else if (a === "rv-step") { if (RV) rvGo(RV.ply + (+el.dataset.d)); }
     else if (a === "rv-flip") { if (RV) { RV.flip = !RV.flip; rvBoard(); } }
-    else if (a === "rv-close") { e.preventDefault(); RV = null; go("review"); }
+    else if (a === "rv-close") { e.preventDefault(); RV = null; stopLive(); go("games"); }
     else if (a === "rv-stop") { cancelJob(); render(); }
     else if (a === "rv-again") { if (RV) startAnalysis(RV); }
     else if (a === "rv-deeper") { if (RV) { if (state.settings.reviewStrength !== "deep") { state.settings.reviewStrength = state.settings.reviewStrength === "fast" ? "standard" : "deep"; touch(); } startAnalysis(RV); } }
@@ -2977,14 +3475,28 @@
     else if (a === "rv-open") rvOpenStored(el.dataset.id);
     else if (a === "rv-moment") rvOpenStored(el.dataset.id, +el.dataset.k);
     else if (a === "rv-open-imp") { const g = recentImported().find((x) => gameId(metaFromImport(x)) === el.dataset.id); if (g) openReview(metaFromImport(g)); }
-    else if (a === "rv-scan") scanGames(+($("#rv-n").value) || 10);
-    else if (a === "rv-scan-go") { go("review"); scanGames(10); }
-    else if (a === "all-go") { if (RV) RV = null; go("review"); analyseAll(); }
+    else if (a === "rv-scan") { const v = $("#rv-n").value; if (v === "all") analyseAll(); else scanGames(+v || 10); }
+    else if (a === "all-go") { if (RV) RV = null; go("games"); analyseAll(); }
+    else if (a === "gm-tab") { GT = el.dataset.t; renderGames(); fitBoards(); }
     else if (a === "all-pause") pauseAll();
-    else if (a === "job-pill") { const sv = jobSaved(); if (!JOB && sv && sv.paused) { analyseAll({ resume: true }); } RV = null; go("review"); }
-    else if (a === "rv-strength") { state.settings.reviewStrength = el.dataset.s; touch(); renderRvHub(); }
+    else if (a === "job-pill") { const sv = jobSaved(); if (!JOB && sv && sv.paused) { analyseAll({ resume: true }); } RV = null; go("games"); }
+    else if (a === "rv-strength") { state.settings.reviewStrength = el.dataset.s; touch(); renderRvScan(); }
     else if (a === "rv-filter") { rvFilter = el.dataset.f; renderRvHub(); }
     else if (a === "rv-practise") { RV = null; go("puzzles"); }
+    else if (a === "db-build") { buildFromSearch(SEARCH_HITS[+el.dataset.i], el.dataset.s || null); }
+    else if (a === "recs-refresh") refreshRecs({ force: true });
+    else if (a === "rating-go") {
+      const r = +$("#c-rating").value; if (!(r >= 400 && r <= 3200)) { toast("Type your rating (400 to 3200)."); return; }
+      state.settings.myRating = { r, speed: $("#c-rspeed").value, site: $("#c-rsite").value }; touch(); refreshRecs({ force: true });
+    }
+    else if (a === "li-on") liConnect();
+    else if (a === "li-off") liDisconnect();
+    else if (a === "li-save") {
+      const t = $("#s-li-tok").value.trim(); if (!t) { toast("Paste a Lichess token first."); return; }
+      $("#s-li-tok").value = "";
+      liAccount(t).then((acc) => { if (!acc) { toast("Lichess didn't accept that token."); return; } liSet({ token: t, user: acc.username, at: Date.now() }); toast("Lichess connected as " + acc.username); renderLiPrefs(); refreshRecs({ quiet: true, force: true }); });
+    }
+    else if (a === "eng") { const ctx = el.dataset.ctx, k = el.dataset.k; engSet(ctx, k, !engOn(ctx, k)); render(); }
     else if (a === "pz-daily") startPuzzles({ size: 10 }, "Today's puzzles");
     else if (a === "pz-tab") { pzTab = el.dataset.t; renderPzHub(); }
     else if (a === "lp-rated") lpStart({ mode: "rated", title: "Rated puzzles" });
@@ -3074,8 +3586,20 @@
 
   function wire() {
     $("#c-filter").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { cFilter = b.dataset.f; renderCourses(); } });
-    $("#c-search").addEventListener("input", (e) => { cSearch = e.target.value; renderCourses(); });
-    $("#t-start").addEventListener("click", () => (enabledCourses().length ? startDaily() : go("courses")));
+    $("#c-search").addEventListener("input", (e) => { const was = cSearch.trim(); cSearch = e.target.value; if (was && !cSearch.trim()) renderCourses(); else renderSearch(); if (!ODB.list || !ODB.full) loadOdb().then(() => { if (route === "courses") renderSearch(); }); });
+    $("#c-search").addEventListener("keydown", async (e) => {
+      if (e.key === "Escape") { e.target.value = ""; cSearch = ""; renderCourses(); return; }
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const q = cSearch.trim(); if (!q) return;
+      const n = normName(q);
+      const exact = COURSES.find((cc) => normName(cc.course.name) === n || normName(cc.course.name).startsWith(n + " "));
+      if (exact) { go("course-" + exact.course.id); return; }
+      await loadOdb(); renderSearch();
+      if (SEARCH_HITS.length) { const h = SEARCH_HITS[0], id = "db-" + parityOf(h.sans) + hash(h.key); if (byId.get(id)) go("course-" + id); else buildFromSearch(h); }
+      else toast("No opening by that name. Try fewer words or type the moves.");
+    });
+    $("#s-eng").addEventListener("change", (e) => { const t = e.target; if (!t.dataset.engCtx) return; engSet(t.dataset.engCtx, t.dataset.engK, t.checked); });
     $("#s-goal").addEventListener("change", (e) => { state.settings.goal = clamp(+e.target.value || 20, 5, 200); touch(); renderTop(); });
     $("#s-new").addEventListener("change", (e) => { state.settings.newPerDay = clamp(+e.target.value || 8, 0, 50); touch(); });
     $("#s-auto").addEventListener("change", (e) => { state.settings.autoNext = e.target.checked; touch(); });
@@ -3121,6 +3645,7 @@
       lastAnalysis = { an, rep: buildReport(an) };
       if (trimmed.length < 30000000) IDB.set("pgn", { user: an.user, text: trimmed });
       renderGames();
+      refreshRecs({ quiet: true });
     };
     RUN_IMPORT = runImport;
     $("#gm-user").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fetchMyGames(runImport); } });
@@ -3138,13 +3663,12 @@
   }
 
   /* ------------------------------------------------------------ boot */
-  let TB, CB, QB, BIG = Promise.resolve();
+  let CB, QB, BIG = Promise.resolve();
   function boot() {
     const local = loadLocal();
     state = normalize(local || DEFAULT());
     rebuildCourses();
     BV = new BoardView($("#board"), onBoardMove, { onIdle: () => { if (!S) go("analysis"); } });
-    TB = new BoardView($("#tboard"), () => {}, { onIdle: () => (enabledCourses().length ? startDaily() : go("courses")) });
     CB = new BoardView($("#cboard"), (m) => courseMove(m));
     QB = new BoardView($("#qboard"), () => {});
     RB = new BoardView($("#rboard"), (m) => (RV && RV.retry ? rvRetryMove(m) : rvExplore(m)));
@@ -3175,6 +3699,7 @@
     wire();
     readRoute();
     render();
+    liFinish();
     connectAccount();
     const cl = window.claude;
     if (cl && cl.use) {
@@ -3184,7 +3709,9 @@
     window.__gym = { analysis: { state: () => AN, open: openAnalysis, levels: LEVELS }, session: () => S, state: () => state, COURSES: () => COURSES, schedule, cardInfo, dueIds, newIds, analyzeGames, buildReport, repertoireCourse, scoutCourses, startLine, setState: (s) => { state = normalize(s); rebuildCourses(); render(); }, TODAY,
       review: { open: openReview, current: () => RV, saved: () => REV, metasFromPgn, scan: scanGames, job: () => JOB, bookSet },
       puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats, lp: () => LP, lpStart, rushStart, weakThemes, liToPuzzle },
-      boards: () => ({ BV, PB, LB, AB, RB }), sound: SND };
+      boards: () => ({ BV, PB, LB, AB, RB, CB }), sound: SND,
+      openings: { load: loadOdb, odb: () => ODB, search: odbSearch, build: buildDbCourse, recs: refreshRecs, recItems, level: myLevel, eloRecs, explorerAt, groupFor, toLichess },
+      engine: { on: engOn, set: engSet, cache: () => ENGC } };
   }
   boot();
 }
