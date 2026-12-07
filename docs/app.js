@@ -1974,8 +1974,17 @@
   let DOWNLOADS = null;
   async function exportBackup() {
     const data = JSON.stringify(state);
+    const filename = `opening-gym-backup-${dayKey(TODAY())}.json`;
     if (DOWNLOADS) {
-      try { await DOWNLOADS.save({ filename: `opening-gym-backup-${dayKey(TODAY())}.json`, data }); toast("Backup saved"); return; } catch (e) { /* fall through to copy */ }
+      try { await DOWNLOADS.save({ filename, data }); toast("Backup saved"); return; } catch (e) { /* fall through to copy */ }
+    }
+    if (!window.claude) {
+      // a normal web page (for example GitHub Pages): an ordinary file download works
+      try {
+        const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+        const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000); toast("Backup downloaded"); return;
+      } catch (e) { /* fall through to copy */ }
     }
     try { await navigator.clipboard.writeText(data); toast("Backup copied - paste it into a text file to keep it"); }
     catch (e) { $("#s-backup").value = data; $("#s-backup").hidden = false; toast("Copy the backup text below"); }

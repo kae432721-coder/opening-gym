@@ -1,5 +1,5 @@
-const C = require(__dirname + "/../../web/engine.js");
-const COURSES = require(__dirname + "/../../web/courses.js");
+const C = require(__dirname + "/../../docs/engine.js");
+const COURSES = require(__dirname + "/../../docs/courses.js");
 let errors = 0, cards = 0, lines = 0, comments = 0;
 const ids = new Set();
 function parseLine(line) {

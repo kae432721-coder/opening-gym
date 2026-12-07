@@ -2,9 +2,11 @@
 
 Learn chess openings with spaced repetition, review your games the way Chess.com does, and train on puzzles made from your own mistakes.
 
+**Live app:** <https://kae432721-coder.github.io/opening-gym/> (GitHub Pages, served from `docs/`)
+
 Two parts:
 
-- **`web/`** – the Opening Gym web app (plain HTML and JavaScript, no build step).
+- **`docs/`** – the Opening Gym web app (plain HTML and JavaScript, no build step). It lives in `docs/` so GitHub Pages can serve it straight from the `main` branch.
 - **`python/`** – Chess Scout (`scoutv8.py`), a command-line companion that studies Chess.com and Lichess profiles and exports decks the web app can import.
 
 ## Web app features
@@ -18,12 +20,18 @@ Two parts:
 | Puzzles | Blunder checks (find a safe move where you blundered), missed wins (multi-move lines), a hall of fame of your brilliant and great moves, puzzle rating with history graph, mastery by theme (hanging pieces, ignored threats, forks, missed mates…) |
 | Board | Drag or click to move, keyboard moves, piece animation, move sounds, right-click square marks and arrows |
 
-Progress is saved in the browser. When the page runs as a Claude artifact it also syncs to the viewer's Claude account.
+Progress is saved in the browser (localStorage). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those two are simply hidden, and backups download as a JSON file from Preferences.
+
+### Host it on GitHub Pages
+
+1. Push this repository to GitHub.
+2. In the repository: **Settings → Pages → Build and deployment → Source: Deploy from a branch**, branch **main**, folder **/docs**, then **Save**.
+3. After a minute the app is live at `https://<user>.github.io/<repo>/`.
 
 ### Run it locally
 
 ```bash
-npm run serve        # or: python3 -m http.server 8000 --directory web
+npm run serve        # or: python3 -m http.server 8000 --directory docs
 ```
 
 Then open <http://localhost:8000>. Use a local server rather than opening `index.html` directly, so the analysis engine's web worker can start.
