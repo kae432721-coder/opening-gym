@@ -1092,7 +1092,7 @@
       if (JOB === job) JOB = null;
       R.running = false;
       if (!ev) { if (RV === R && route === "review") renderReview(); return; }
-      R.ev = ev; R.meta.str = strength(); R.meta.eng = poolEngine();
+      R.ev = ev; R.meta.str = strength(); R.meta.eng = poolEngine(); R.meta.vf = 1;
       finishReview(R, true);
       jobUi();
       if (RESUME_ALL) { RESUME_ALL = false; setTimeout(() => { if (!JOB) analyseAll({ resume: true, quiet: true }); }, 400); }
@@ -1118,7 +1118,7 @@
     const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, eng: m.eng || "", white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
       time: m.time || "", speed: m.speed || "", opening: m.opening || "", link: m.link || "", me: m.me || null, tc: m.tc || "", clk: m.clk || null,
       sans: R.rp.moves.map((x) => x.san), acc: { w: R.rv.acc.w == null ? null : Math.round(R.rv.acc.w * 10) / 10, b: R.rv.acc.b == null ? null : Math.round(R.rv.acc.b * 10) / 10 },
-      counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), cv: CLS_V };
+      counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), cv: CLS_V, vf: m.vf || (old && old.vf) || 0 };
     IDB.set("ev:" + R.id, R.ev);
     REV.list = REV.list.filter((x) => x.id !== R.id); REV.list.unshift(g);
     saveReviews(); syncMistakes();
@@ -1140,8 +1140,9 @@
   function jobSaved() { try { return JSON.parse(localStorage.getItem(JOB_KEY) || "null"); } catch (e) { return null; } }
   function jobSave(o) { try { if (o) localStorage.setItem(JOB_KEY, JSON.stringify(o)); else localStorage.removeItem(JOB_KEY); } catch (e) { /* ok */ } }
   const unreviewed = () => recentImported().map(metaFromImport).filter((m) => !findReview(gameId(m)));
-  // imported games graded by older rules whose engine numbers weren't kept, so only a new check can re-grade them
-  const staleReviews = () => recentImported().map(metaFromImport).filter((m) => { const g = findReview(gameId(m)); return g && g.cv !== CLS_V && !g.ev && !g.hasEv; });
+  // imported games graded by older rules whose engine numbers weren't kept, so only a new check can re-grade them;
+  // with all, also the ones checked before key moves got their deeper second look (vf)
+  const staleReviews = (all) => recentImported().map(metaFromImport).filter((m) => { const g = findReview(gameId(m)); return g && ((g.cv !== CLS_V && !g.ev && !g.hasEv) || (all && !g.vf)); });
   function askNotify() { try { if (!window.claude && "Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* no notifications */ } }
   function notifyDone(text) {
     try { if (!window.claude && "Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("Opening Gym", { body: text }); } catch (e) { /* ok */ }
@@ -1149,7 +1150,7 @@
   async function analyseAll(opts) {
     opts = opts || {};
     if (!lastAnalysis) { toast("Get your games on My games first."); go("games"); return; }
-    let todo = opts.recheck ? staleReviews() : unreviewed();
+    let todo = opts.recheck ? staleReviews(true) : unreviewed();
     if (opts.limit) todo = todo.slice(0, opts.limit);
     if (!todo.length) { if (!opts.recheck) jobSave(null); jobUi(); if (!opts.quiet) toast(opts.recheck ? "Nothing left to check again." : "Every imported game is already analysed."); return; }
     cancelJob();
@@ -1165,10 +1166,10 @@
       if (!R.rp.moves.length) { job.done++; continue; }
       const g0 = Date.now();
       let ev;
-      try { ev = await RVW.analyseGame(R.rp, pool(), job.str, (p) => { job.prog = p; jobUi(); }); }
+      try { ev = await RVW.analyseGame(R.rp, pool(), job.str, (p) => { job.prog = p; jobUi(); }, { bulk: true }); }
       catch (e) { if (JOB === job) JOB = null; resetEngines(); toast((e && e.message) || "The engine stopped."); jobUi(); return; }
       if (!ev || JOB !== job) return;
-      R.ev = ev; R.meta.str = job.str; R.meta.eng = poolEngine();
+      R.ev = ev; R.meta.str = job.str; R.meta.eng = poolEngine(); R.meta.vf = 1;
       finishReview(R, true);
       const me = R.meta.me; if (me) ["blunder", "brilliant", "great"].forEach((c) => { job.mine[c] += R.rv.counts[me][c]; });
       job.done++; job.prog = 0;
@@ -1243,7 +1244,7 @@
     else if (!bl.length) out.push(`No blunders at all${mine.some((r) => r.cls === "mistake") ? ", just a few mistakes" : ""}.`);
     // material thrown away while already winning hardly dents the chances, so say it in plain words
     const gift = mine.filter((r) => r.matLost >= 2.5 && r.still).sort((a, b) => b.matLost - a.matLost)[0];
-    if (gift && !(worst && worst.loss >= 15 && worst.k === gift.k)) out.push(`Watch ${moveNo(gift.k)} ${gift.san}${gift.cls === "blunder" ? "??" : "?"}: it gave away ${gift.matLost >= 8 ? "the queen" : gift.matLost >= 4.5 ? "a rook's worth" : "a piece"} while ${me ? "you were" : who + " was"} winning.`);
+    if (gift && !(worst && worst.loss >= 15 && worst.k === gift.k)) out.push(`Watch ${moveNo(gift.k)} ${gift.san}${gift.cls === "blunder" ? "??" : "?"}: it gave away ${gift.victim === "q" ? "the queen" : gift.victim === "r" ? "a rook" : gift.matLost >= 8 ? "a queen's worth" : gift.matLost >= 4.5 ? "a rook's worth" : "a piece"} while ${me ? "you were" : who + " was"} winning.`);
     const lostMates = mine.filter((r) => r.lostMate).length;
     if (lostMates) out.push(`${lostMates === 1 ? "One quick mate was" : lostMates + " quick mates were"} missed: always look at your checks first.`);
     const star = mine.filter((r) => r.cls === "brilliant" || r.cls === "great").sort((a, b) => (a.cls === "brilliant" ? 0 : 1) - (b.cls === "brilliant" ? 0 : 1))[0];
@@ -1282,7 +1283,7 @@
         <table class="rep-ct rep-ph"><thead><tr><th colspan="3">How each phase went</th></tr></thead><tbody>${phRow("opening", "Opening")}${phRow("middlegame", "Middlegame")}${phRow("endgame", "Endgame")}</tbody></table>
         ${keys.length ? `<h4>Key moments</h4><ul class="rep-keys">${keys.slice(0, 12).map((r) => `<li><button data-act="rv-golook" data-p="${r.k + 1}">${icon(r.cls)}<span><b>${esc(moveNo(r.k) + " " + r.san)}</b> ${esc(RVW.LABEL[r.cls])}${r.color !== m.me && m.me ? " (opponent)" : ""}<small>${esc(descOf(R, r.k).text)}</small></span></button></li>`).join("")}</ul>` : ""}
         <div class="row"><button class="btn go" data-act="rv-start">Start review</button><button class="btn ghost" data-act="rv-deeper">Analyse ${m.str === "deep" ? "again" : "deeper"}</button></div>
-        <p class="small">Engine: ${esc(m.eng || ENGINE_NAME)} at ${esc(m.str || strength())} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}). Accuracy uses the Lichess method; labels follow Chess.com's style but its exact rules aren't public.</p>`;
+        <p class="small">Engine: ${esc(m.eng || ENGINE_NAME)} at ${esc(m.str || strength())} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}${R.ev && R.ev.some((e) => e && e.v) ? `, with the key moves and the replies to them checked again at depth ${RVW.VERIFY[m.str || strength()].depth}` : ""}). Accuracy uses the Lichess method; labels follow Chess.com's style but its exact rules aren't public.</p>`;
     }
     // move list
     let h = "";
@@ -1458,7 +1459,9 @@
     } else el.innerHTML = lastAnalysis && left && saved && saved.paused ? `<p class="small">Paused. Press Continue to pick up where it stopped.</p>` : lastAnalysis && !left ? `<p class="small">Every game is analysed. New games you fetch are added here.</p>` : "";
     const ab = $("#rv-all"); if (ab) ab.textContent = saved && saved.paused && left ? "Continue" : "Analyse";
     const stale = lastAnalysis && !running && !UPG ? staleReviews().length : 0;
+    const unv = lastAnalysis && !running && !UPG && !stale && !left ? staleReviews(true).length : 0;
     if (stale) el.innerHTML += `<p class="small">${stale} of your analysed games were graded with older rules, which could let a big mistake in a won position pass as "good" (for example giving away the queen while still far ahead). <button class="lnk" data-act="rv-recheck">Check them again</button></p>`;
+    else if (unv) el.innerHTML += `<p class="small">${unv} of your analysed games were checked before the engine took a second, deeper look at the key moves (that look catches sacrifices that work, and ones that fail, which a quick search can miss). <button class="lnk" data-act="rv-recheck">Check ${unv === 1 ? "it" : "them"} again</button></p>`;
   }
   function renderInsights() {
     const el = $("#rv-insights"); if (!el) return;
@@ -1568,7 +1571,7 @@
   }
   // Reviews keep the engine's numbers, so when the grading rules improve every saved game is graded again
   // (a few games at a time, so the page stays responsive). CLS_V goes up whenever classify() changes.
-  const CLS_V = 3;
+  const CLS_V = 4;
   let UPG = null;
   function upgradeReviews() {
     if (UPG) return UPG;
@@ -1742,9 +1745,10 @@
   // judge a move the puzzle didn't expect: winning chances AND centipawns, because in a won position
   // win chances barely move even when a queen is given away (or a quick mate is let go)
   async function engineLoss(board, uci) {
-    const lim = RVW.STRENGTH[strength()], depth = Math.min(lim.depth, 13), eng = probe();
-    const best = await eng.analyse(board.fen(), { depth, movetime: 2000, multipv: 1 });
-    const mine = await eng.analyse(board.fen(), { depth, movetime: 2500, multipv: 1, searchmoves: uci });
+    // as deep as the review's second look: a shallow search misses sacrifices that work (and ones that don't)
+    const depth = Math.min((RVW.VERIFY[strength()] || RVW.VERIFY.standard).depth, 18), eng = probe();
+    const best = await eng.analyse(board.fen(), { depth, movetime: 3000, multipv: 1 });
+    const mine = await eng.analyse(board.fen(), { depth, movetime: 3000, multipv: 1, searchmoves: uci });
     const lb = best.lines[0] || { cp: 0 }, lm = mine.lines[0] || { cp: 0 };
     const cp = (l) => (l.mate != null ? (l.mate > 0 ? 5000 : -5000) : clamp(l.cp, -5000, 5000));
     const wb = RVW.winPct(lb), wa = RVW.winPct(lm), white = board.white;
@@ -2323,6 +2327,10 @@
               if (tok !== LIVE.tok || ENGC[ctx] !== me) return;
               me.res = Object.assign({}, res); paintAssist(ctx);
             }
+            // then keep looking deeper while the position stays on screen (any move or click stops it)
+            const deep = await eng.analyse(fen, { depth: 24, movetime: 10000, multipv: want.lines ? 3 : 1, bg: true });
+            if (tok !== LIVE.tok || ENGC[ctx] !== me) return;
+            if (deep && deep.lines.length && deep.depth > res.main.depth) { res.main = deep; me.res = Object.assign({}, res); paintAssist(ctx); }
           } catch (e) { PROBE = null; if (ENGC[ctx] === me) { me.err = true; paintAssist(ctx); } }
         }, 160);
       }

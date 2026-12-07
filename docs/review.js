@@ -105,8 +105,12 @@
       this.send("setoption name Hash value 16");
       this.send("isready"); await this.waitFor("readyok", 45000);
     }
+    // o.bg: a background deepening that gives way to any other search
     analyse(fen, o) {
+      if (!o.bg) { this.fgWait = (this.fgWait || 0) + 1; if (this.job && this.job.bg) this.send("stop"); }
       const run = async () => {
+        if (!o.bg) this.fgWait--;
+        else if (this.fgWait > 0) return { lines: [], depth: 0, best: null };
         await this.ready;
         if (this.failed) throw this.failed;
         const mpv = o.multipv || 1;
@@ -114,7 +118,7 @@
         const sk = o.skill == null ? 20 : o.skill;
         if (sk !== this.skill) { this.send("setoption name Skill Level value " + sk); this.skill = sk; }
         return new Promise((res, rej) => {
-          this.job = { lines: [], depth: 0, res, rej };
+          this.job = { lines: [], depth: 0, res, rej, bg: !!o.bg };
           this.send("position fen " + fen);
           this.send(`go depth ${o.depth || 12}` + (o.movetime ? ` movetime ${o.movetime}` : "") + (o.searchmoves ? ` searchmoves ${o.searchmoves}` : ""));
         });
@@ -244,19 +248,39 @@
 
   // Run the engine on every position before a move. The played move is scored in the same
   // search as the best move (or a focused search of its own), so both numbers are comparable.
-  async function analyseGame(rp, pool, strength, onProgress) {
+  // opts.bulk: many games in a row, so the second look only covers the labels people act on
+  async function analyseGame(rp, pool, strength, onProgress, opts) {
     const lim = STRENGTH[strength] || STRENGTH.standard;
     const tasks = [], at = [];
     rp.moves.forEach((mv, k) => {
       if (rp.pos[k].nLegal > 1) { at.push(k); tasks.push({ fen: rp.pos[k].fen, depth: lim.depth, movetime: lim.movetime, multipv: 2, played: mv.uci }); }
       else if (rp.pos[k].nLegal === 1) { at.push(k); tasks.push({ fen: rp.pos[k].fen, depth: Math.min(lim.depth, 10), movetime: lim.movetime, multipv: 1 }); }
     });
-    const res = await pool.run(tasks, (i, r, done) => onProgress && onProgress(done / tasks.length));
+    const res = await pool.run(tasks, (i, r, done) => onProgress && onProgress(0.8 * done / tasks.length));
     if (!res) return null;
     const ev = rp.moves.map(() => null);
     res.forEach((r, i) => { ev[at[i]] = packEval(r, rp.moves[at[i]].uci); });
+    // Second look. A search this shallow can miss a sacrifice that works (or one that fails), and that is
+    // exactly where a label matters, so every move the first pass calls bad, brilliant or great, and the
+    // reply to it, is searched again deeper. So is a move whose score disagrees with the next position's.
+    const v = VERIFY[strength] || VERIFY.standard, n = rp.moves.length, bulk = !!(opts && opts.bulk);
+    const first = classify(rp, ev, () => false), score = new Map();
+    const want = (k, w) => { if (k < n && rp.pos[k].nLegal > 1 && ev[k]) score.set(k, Math.max(score.get(k) || 0, w)); };
+    first.recs.forEach((r) => {
+      const w = { blunder: 5, miss: 4, mistake: 4, brilliant: 3, great: 2, inaccuracy: 1 }[r.cls];
+      if (w && !(bulk && w < 2)) { want(r.k, w); want(r.k + 1, w - 0.5); }
+      const nx = ev[r.k + 1];
+      if (!w && !bulk && nx && ev[r.k].ps != null && Math.abs(r.wa - (100 - winPct(parseScore(nx.s)))) >= 15) { want(r.k, 1); want(r.k + 1, 1); }
+    });
+    const ks = [...score.keys()].sort((a, b) => score.get(b) - score.get(a) || a - b).slice(0, bulk ? Math.ceil(v.max / 2) : v.max).sort((a, b) => a - b);
+    if (!ks.length) { if (onProgress) onProgress(1); return ev; }
+    const res2 = await pool.run(ks.map((k) => ({ fen: rp.pos[k].fen, depth: v.depth, movetime: v.movetime, multipv: 2, played: rp.moves[k].uci })),
+      (i, r, done) => onProgress && onProgress(0.8 + 0.2 * done / ks.length));
+    if (!res2) return null;
+    res2.forEach((r, i) => { const o = packEval(r, rp.moves[ks[i]].uci); if (o.d >= ev[ks[i]].d) ev[ks[i]] = Object.assign(o, { v: 1 }); });
     return ev;
   }
+  const VERIFY = { fast: { depth: 14, movetime: 2500, max: 16 }, standard: { depth: 16, movetime: 5000, max: 30 }, deep: { depth: 22, movetime: 15000, max: 40 } };
   const scoreStr = (l) => (l.mate != null ? "#" + l.mate : String(l.cp));
   const parseScore = (s) => (s == null ? null : s[0] === "#" ? { mate: +s.slice(1) } : { cp: +s });
   const cut = (pv) => (pv || []).filter((u) => u && u !== "(none)").slice(0, 8);
@@ -278,6 +302,25 @@
 
   const RANK = { inaccuracy: 1, miss: 2, mistake: 2, blunder: 3 };
   const cpOf = (s) => (!s ? null : s.mate != null ? (s.mate > 0 ? 5000 : -5000) : Math.max(-5000, Math.min(5000, s.cp)));
+  // a piece that an equally good alternative gives up as well was lost anyway, so leaving it is no sacrifice
+  function lostAnyway(board, m, sac, alt) {
+    if (!alt || !alt.length) return false;
+    let cur = sac.sq === m[1] ? m[0] : sac.sq;
+    const c = board.copy(), me = board.white;
+    for (const u of alt.slice(0, 4)) {
+      const x = uciMove(c, u); if (!x) break;
+      if (c.white === me && x[0] === cur) cur = x[1];
+      else if (c.white !== me && x[1] === cur) return true;
+      c.push(x);
+    }
+    return false;
+  }
+  // the first piece (3+) of the mover's that the opponent takes in a line
+  function victimOf(board, line) {
+    const c = board.copy();
+    for (const m of line.moves) { const t = c.b[m[1]]; if (t && c.white !== board.white && isWhitePc(t) === board.white && VAL[t.toLowerCase()] >= 3) return { p: t.toLowerCase(), sq: E.sqName(m[1]) }; c.push(m); }
+    return null;
+  }
   // what the move really costs in material (best line vs the line after the move, exchanges finished), and lost short mates
   function materialVerdict(board, e0, mv) {
     const s0 = parseScore(e0.s), sp = parseScore(e0.ps);
@@ -286,12 +329,30 @@
     const lostMate = s0.mate != null && s0.mate > 0 && s0.mate <= 4 && !(sp.mate != null && sp.mate > 0);
     if (cb - cpp < 250 && !lostMate) return null;
     const white = board.white;
-    const best = playLine(board, e0.pv, 8), played = playLine(board, e0.ppv || [mv.uci], 8);
-    const matLost = settled(best, white) - settled(played, white);
+    const played = playLine(board, e0.ppv || [mv.uci], 8);
+    // a short mate ends the best line, so there the material is measured against what is on the board now
+    const ref = s0.mate != null && s0.mate > 0 && s0.mate <= 4 ? balance(board, white) : settled(playLine(board, e0.pv, 8), white);
+    const matLost = ref - settled(played, white);
     // only where win chances are pinned near 0% or 100% and can't show it; elsewhere the drop in chances already does
     const wa = winPct(sp);
-    if (cb - cpp >= 250 && matLost >= 2.5 && (wa >= 85 || wa <= 15)) return { cls: matLost >= 4.5 ? "blunder" : "mistake", info: { matLost, still: wa >= 85 } };
+    if (cb - cpp >= 250 && matLost >= 2.5 && (wa >= 85 || wa <= 15)) return { cls: matLost >= 4.5 ? "blunder" : "mistake", info: { matLost, still: wa >= 85, victim: (victimOf(board, played) || {}).p } };
     if (lostMate) return { cls: "miss", info: { lostMate: s0.mate, still: wa >= 85 } };
+    return null;
+  }
+  // Lichess's rule for forced mates. Walking into one is judged on how lost you already were
+  // (worse than -10 inaccuracy, worse than -7 mistake, else blunder); letting one go on what is left
+  // (above +10 inaccuracy, above +7 mistake, else blunder). Long mates let go with +10 still on the
+  // board are left alone: at this depth the engine often just doesn't see the other mates.
+  function mateVerdict(e0) {
+    const s0 = parseScore(e0.s), sp = parseScore(e0.ps);
+    if (!s0 || !sp) return null;
+    const cb = cpOf(s0), cpp = cpOf(sp);
+    if (sp.mate != null && sp.mate < 0 && !(s0.mate != null && s0.mate < 0))
+      return { cls: cb < -999 ? "inaccuracy" : cb < -700 ? "mistake" : "blunder", info: { mateIn: -sp.mate } };
+    if (s0.mate != null && s0.mate > 0 && !(sp.mate != null && sp.mate > 0)) {
+      if (cpp > 999) return null;
+      return { cls: cpp > 700 ? "mistake" : "blunder", info: { lostMate: s0.mate, still: winPct(sp) >= 85 } };
+    }
     return null;
   }
 
@@ -335,12 +396,14 @@
       if (!mates && !isTop && P.nLegal > 1 && !inBook) {
         const up = materialVerdict(P.board, e0, mv);
         if (up && RANK[up.cls] > (RANK[cls] || 0)) { cls = up.cls; Object.assign(r, up.info); r.acc = Math.min(r.acc, up.cls === "blunder" ? 25 : up.cls === "mistake" ? 45 : 60); }
+        const mt = mateVerdict(e0);
+        if (mt && RANK[mt.cls] > (RANK[cls] || 0)) { cls = mt.cls; Object.assign(r, mt.info); r.acc = Math.min(r.acc, { blunder: 25, mistake: 45, inaccuracy: 75 }[mt.cls]); }
       }
       // brilliant: a sound sacrifice that is best or nearly best, when you weren't already winning anyway
       if ((cls === "best" || cls === "excellent") && !mates) {
         const sac = sacrifice(P.board, mv.m);
         const sp = parseScore(e0.ps), matesBy = sp && sp.mate != null && sp.mate > 0;
-        if (sac && wa >= 45 && (matesBy || (isTop ? w2 == null || w2 < 97 : wb < 97))) { cls = "brilliant"; r.sac = sac; }
+        if (sac && wa >= 45 && (matesBy || (isTop ? w2 == null || w2 < 97 : wb < 97)) && !(Math.abs((isTop ? w2 : wb) - wa) < 5 && lostAnyway(P.board, mv.m, sac, isTop ? e0.pv2 : e0.pv))) { cls = "brilliant"; r.sac = sac; }
       }
       // great: the only good move (every other move gives a lot away)
       if (cls === "best" && !mates && w2 != null && wb - w2 >= 15 && w2 < 80 && wa >= 30 && P.nLegal > 2) {
@@ -414,11 +477,7 @@
       if (sp && sp.mate < 0) return `It allows mate in ${-sp.mate}${replyLine ? ": " + replyLine : ""}.`;
       const d = balance(P.board, P.board.white) - settled(played, P.board.white);
       if (d >= 1) {
-        let victim = null;
-        if (d >= 2) {
-          const c = P.board.copy();
-          for (const m of played.moves.slice(0)) { const t = c.b[m[1]]; if (t && c.white !== P.board.white && isWhitePc(t) === P.board.white && VAL[t.toLowerCase()] >= 3) { victim = { p: t.toLowerCase(), sq: E.sqName(m[1]) }; break; } c.push(m); }
-        }
+        const victim = d >= 2 ? victimOf(P.board, played) : null;
         return `${cap1(W.sub)} ${W.v("lose", "loses")} ${victim ? `the ${PIECE[victim.p]} on ${victim.sq}` : lossWords(d)}${replyLine ? " after " + replyLine : ""}.`;
       }
       return `${cap1(W.pos)} winning chances drop from ${pct(r.wb)} to ${pct(r.wa)}${replyLine ? `; ${W.opp} can answer ${replyLine}` : ""}.`;
@@ -445,7 +504,9 @@
       case "miss": head = `${r.san} is a miss`;
         text = r.lostMate ? `${bestSan} mates in ${r.lostMate}${bestLine ? ` (${bestLine})` : ""}. ${r.still ? `${cap1(W.sub)} ${W.v("are", "is")} still winning, but always look at your checks first.` : "This lets the chance slip."}`
           : `${cap1(W.oppPos)} last move was a mistake, and ${bestSan} would have ${gainOf()}. This lets the chance slip.`; break;
-      case "inaccuracy": head = `${r.san} is an inaccuracy`; text = `${bestSan} was better. ${cap1(W.pos)} winning chances go from ${pct(r.wb)} to ${pct(r.wa)}.`; break;
+      case "inaccuracy": head = `${r.san} is an inaccuracy`; text = r.mateIn
+        ? `It allows mate in ${r.mateIn}${replyLine ? ": " + replyLine : ""}. ${bestSan} was better, though ${W.sub} ${W.v("were", "was")} already lost.`
+        : `${bestSan} was better. ${cap1(W.pos)} winning chances go from ${pct(r.wb)} to ${pct(r.wa)}.`; break;
       case "mistake": head = `${r.san} is a mistake`; text = `${reasonOf()}${r.matLost && r.still ? ` ${cap1(W.sub)} ${W.v("are", "is")} still winning, but giving material away makes it much harder.` : ""} Best was ${bestSan}${s0 && s0.mate > 0 ? `, which mates in ${s0.mate}` : ""}.`; break;
       case "blunder": head = `${r.san} is a blunder`; text = r.matLost && r.still
         ? `${reasonOf()} ${cap1(W.sub)} ${W.v("are", "is")} still winning, but that throws away a big part of ${W.pos} lead. Best was ${bestSan}${s0 && s0.mate > 0 ? `, which mates in ${s0.mate}` : ""}.`
@@ -546,7 +607,7 @@
     "missed-plan": { name: "Missed strong moves", tip: "When your opponent slips, slow down and look for the best move." },
   };
   const api = { winPct, moveAccuracy, gameAccuracy, parseInfo, Engine, Pool, replay, analyseGame, classify, describe, evalText, parseScore, phaseOf,
-    sacrifice, seeGain, captureGain, balance, playLine, uciMove, STRENGTH, CLASSES, LABEL, BAD, PIECE,
+    sacrifice, seeGain, captureGain, balance, playLine, uciMove, STRENGTH, VERIFY, CLASSES, LABEL, BAD, PIECE,
     attackTargets, slipTheme, chanceTheme, winningLine, THEMES, settled };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Review = api;
