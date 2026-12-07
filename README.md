@@ -86,17 +86,18 @@ Then open <http://localhost:8000>. Use a local server rather than opening `index
 
 ### How the review works
 
-- **Engine.** [Stockfish.js](https://github.com/nmrugg/stockfish.js) 10 (pure JavaScript build) runs in up to three web workers. It is loaded at run time from jsDelivr, with unpkg as a fallback. It is not bundled in this repository.
+- **Engine.** [Stockfish.js](https://github.com/nmrugg/stockfish.js) 18 ("lite" NNUE build, WebAssembly, one thread per worker) runs in up to three web workers; browsers without WebAssembly fall back to Stockfish.js 10 (pure JavaScript). Stockfish 18 is loaded at run time from unpkg (jsDelivr refuses that package because it is over 150 MB), Stockfish 10 from jsDelivr with unpkg as a fallback; neither is bundled in this repository. Each review records which engine checked it.
 - **Scoring each move.** Each position gets a two-line search. The move actually played is scored in the same search, or in a focused search of its own, so the two scores are comparable.
 - **Winning chances.** Win% from the side to move uses the Lichess formula $W = 50 + 50\left(\frac{2}{1+e^{-0.00368208\,cp}}-1\right)$.
 - **Accuracy.** Per-move accuracy is $103.1668\,e^{-0.04354\,\Delta W} - 3.1669$, where $\Delta W$ is the drop in winning chances. Game accuracy is the Lichess blend of a volatility-weighted mean and a harmonic mean.
 - **Labels from the drop in winning chances.** Good below 5, inaccuracy from 5, mistake from 10, blunder from 20.
+- **Material still counts when you're far ahead.** Win chances hardly move once a game is won: giving the queen away at +18 still leaves about 99%, so the drop alone would call it "good". A move is therefore also checked against what it really gives away: if the engine scores it 2.5+ pawns worse than the best move and the line after it ends 2.5+ pawns down compared with the best line (exchanges finished), it is a mistake, and a blunder from 4.5 (a rook or the queen). This only applies once the game is decided (winning chances above 85% or below 15%), where the drop in chances can't show it; in balanced positions the chances already do. Letting a forced mate in 4 or fewer slip is a miss. The explanation says you are still winning. Chess Scout uses the same rule.
 - **Brilliant.** A sound sacrifice of 2+ pawns' worth of material, made when you were not already winning anyway (mating sacrifices always count).
 - **Great.** Every other move would drop your winning chances by 15+.
 - **Miss.** The opponent's last move was a mistake and your move gave that chance back.
 - Chess.com's exact rules are not public, so labels will sometimes differ from theirs.
 
-Rough speed on a 2-core test machine with one engine (a normal laptop runs up to three engines at once and is faster):
+Rough speed with Stockfish 10 on a 2-core test machine with one engine (Stockfish 18 is several times faster: a 65-move test game took 8 s at Standard instead of 33 s):
 
 | Game | Fast | Standard | Deep |
 |---|---|---|---|
@@ -159,7 +160,7 @@ npm test             # course validation + famous-move labels with the real engi
 
 ## Credits
 
-- [Stockfish](https://github.com/official-stockfish/Stockfish) and [Stockfish.js](https://github.com/nmrugg/stockfish.js): GPLv3, loaded from a CDN at run time.
+- [Stockfish](https://github.com/official-stockfish/Stockfish) and [Stockfish.js](https://github.com/nmrugg/stockfish.js) (versions 18 and 10): GPLv3, loaded from a CDN at run time.
 - Opening names and database courses come from the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) list (CC0), loaded from jsDelivr at run time; `docs/names.js` keeps a small subset for offline use.
 - Rating-based recommendations use the [Lichess opening explorer](https://lichess.org/api#tag/Opening-Explorer) (needs a Lichess login).
 - Accuracy and win% formulas follow [Lichess](https://lichess.org/page/accuracy).
