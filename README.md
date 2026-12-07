@@ -49,7 +49,11 @@ Two parts:
 
 **Analysis** – a free board like Chess.com's: move pieces for either side, step back and branch, take back, flip, opening name, Stockfish evaluation with its two best lines and a best-move arrow, copy PGN or FEN, load a FEN or PGN. **Play the computer** at levels 1–10 as White, Black or random, resign or take back, then review the game in one click.
 
-**Board** – every board is usable: practise and solve on the practice and puzzle boards, play the next move of a course line yourself or wander off and explore, try your own ideas on the review board with the engine's verdict; drag, click or keyboard moves, legal-move dots, a frame on the square you're dragging over, promotion picker, sliding pieces, move/capture/check sounds, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
+**Board** – every board is usable: practise and solve on the practice and puzzle boards, play the next move of a course line yourself or wander off and explore, try your own ideas on the review board with the engine's verdict; drag, click or keyboard moves, legal-move dots, a frame on the square you're dragging over, promotion picker, sliding pieces, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
+- Classic SVG pieces (the cburnett set used on Lichess).
+- Boards size themselves to the window, so the whole board is always on screen, and every square is the same whole number of pixels.
+- Back and forward buttons (and the left/right arrow keys) on puzzle and practice boards: look at the position before your opponent's last move, step through a solved puzzle, or replay the opening line so far. Each puzzle starts by playing in the opponent's last move.
+- Wooden move, capture, castling and check sounds and soft chimes for right and wrong answers, all synthesised in the browser (no sound files), with a volume setting.
 
 **Progress and settings** – learned vs in-progress moves, 30-day activity chart, 7-day review forecast, course progress, toughest moves with a practice button; daily goal, new moves per day, auto-next, sounds, board theme, backup and restore, erase.
 
@@ -120,6 +124,7 @@ npm test             # course validation + famous-move labels with the real engi
 - [Stockfish](https://github.com/official-stockfish/Stockfish) and [Stockfish.js](https://github.com/nmrugg/stockfish.js): GPLv3, loaded from a CDN at run time.
 - Opening names are a subset of the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) list (CC0).
 - Accuracy and win% formulas follow [Lichess](https://lichess.org/page/accuracy).
+- Chess pieces: the cburnett set by Colin M.L. Burnett, taken from [Lichess chessground](https://github.com/lichess-org/chessground) 10.5.0 (GPL-3.0-or-later), embedded in `docs/index.html`.
 
 ## License
 
