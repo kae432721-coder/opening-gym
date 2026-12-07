@@ -11,14 +11,34 @@ Two parts:
 
 ## Web app features
 
-| Area | What it does |
-|---|---|
-| Today | Daily practice queue, streak, practice calendar, opening of the day, puzzles due |
-| Courses | 14 built-in opening courses (White, Black, gambits, traps) drilled with SM-2 spaced repetition |
-| My games | Import Chess.com or Lichess PGN files: results by opening, style profile, opponent replies that hurt you, "My repertoire" course |
-| Review | Stockfish review of each game: move labels (brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder), accuracy by phase, evaluation graph, best-move arrows, retry a move, AI coach explanation, scanning many games at once |
-| Puzzles | Blunder checks (find a safe move where you blundered), missed wins (multi-move lines), a hall of fame of your brilliant and great moves, puzzle rating with history graph, mastery by theme (hanging pieces, ignored threats, forks, missed mates…) |
-| Board | Drag or click to move, keyboard moves, piece animation, move sounds, right-click square marks and arrows |
+**Today** – daily practice queue (reviews due plus new moves), daily goal ring, streak, practice calendar, opening of the day, daily "name that opening" quiz, puzzles due.
+
+**Courses** – 14 built-in courses (110 lines, 627 moves to learn, 208 explanations): Italian, London, Queen's Gambit, Caro-Kann, Sicilian, French, 1...e5, King's Indian and more, plus gambit, trap and gambit-refutation packs. Study a line move by move with comments, drill the whole line against the computer, search and filter, add courses to daily practice.
+
+**Practice** – SM-2 spaced repetition with relearning: new moves are shown with an arrow first, then quizzed; hints, show answer, auto-next, and an AI coach explanation when run inside Claude.
+
+**My games**
+- Get my games: type a Chess.com or Lichess username and download the last 100, 300 or 1000 games. If the site refuses a direct download, one-click download links appear instead.
+- Or drop PGN/JSON files, or paste PGN.
+- Results by colour and time control, score against rating expectation, style profile (archetype, attack and solidity), your openings as White and as Black against 1.e4 and 1.d4, opponent replies that hurt you, built-in courses that match your games.
+- Build a "My repertoire" course from your most-played lines; import Chess Scout decks and opening leaks.
+
+**Review** (Stockfish 10 in the browser, up to three engines at once; Fast, Standard or Deep)
+- Every move labelled brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder or forced, with a plain-English reason (hung piece, allowed mate, what the best move would have won).
+- Accuracy per player (Lichess method) and by game phase, evaluation bar, evaluation graph with hover and click, key-moment chips, move list with icons, clock times.
+- Best-move arrows, "Show best move", "Retry this move" (the engine judges your try), AI coach, analyse deeper.
+- Scan your last 5–50 games at once; key moments across all games (blunders, mistakes, misses, great, brilliant); where you go wrong by phase and in time trouble; accuracy-over-time graph; list of reviewed games.
+
+**Puzzles** (made from your own reviewed games)
+- Blunder check: find a safe move where you blundered (the engine accepts any good move).
+- Missed wins: find the win you missed, up to three moves deep with the opponent replying.
+- Hall of fame: guess your own brilliant and great moves again, watch the game continue, or replay it in the review.
+- Eleven themes (hanging pieces, ignored threats, mate threats, forks, missed mates, free material and more) with first-try success bars, trends and a Train button each.
+- Puzzle rating with a history graph, spaced repetition per puzzle, daily sets, hints, solutions; puzzles from Fast scans are double-checked first.
+
+**Board** – drag, click or keyboard moves, legal-move dots, promotion picker, sliding pieces, move/capture/check sounds, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
+
+**Progress and settings** – learned vs in-progress moves, 30-day activity chart, 7-day review forecast, course progress, toughest moves with a practice button; daily goal, new moves per day, auto-next, sounds, board theme, backup and restore, erase.
 
 Progress is saved in the browser (localStorage). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those two are simply hidden, and backups download as a JSON file from Preferences.
 

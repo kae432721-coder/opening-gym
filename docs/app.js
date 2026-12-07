@@ -101,7 +101,7 @@
   /* ------------------------------------------------------------ state + storage */
   const LS_KEY = "opening-gym-v1";
   const DEFAULT = () => ({ v: 1, cards: {}, days: {}, enabled: {}, custom: [], quiz: {}, profile: null,
-    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", reviewStrength: "standard", sound: true },
+    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
     puz: { r: null, n: 0, hist: [], it: {}, th: {}, fame: {}, vf: {}, x: {} }, updated: 0 });
   let state = DEFAULT();
   let store = { mode: "local", db: null, ref: null, saving: false, again: false, timer: null };
@@ -1610,6 +1610,70 @@
   }
   function pzById(id) { return allPuzzles().find((p) => p.id === id) || null; }
 
+
+  /* ------------------------------------------------------------ fetch games by username */
+  const SITE_NAME = { chesscom: "Chess.com", lichess: "Lichess" };
+  const ccMonthPgn = (u, y, m) => `https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/${y}/${String(m).padStart(2, "0")}/pgn`;
+  const liGames = (u, n) => `https://lichess.org/api/games/user/${encodeURIComponent(u)}?max=${n}&clocks=true&opening=true`;
+  function gmSite() { return state.settings.site === "lichess" ? "lichess" : "chesscom"; }
+  function renderGmSite() {
+    $$("#gm-site button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === gmSite()));
+    const u = (state.settings.users || {})[gmSite()];
+    if (u != null && document.activeElement !== $("#gm-user")) $("#gm-user").value = u;
+  }
+  async function getText(url) {
+    const r = await fetch(url);
+    if (r.status === 404) { const e = new Error("not found"); e.code = 404; throw e; }
+    if (r.status === 429) { const e = new Error("busy"); e.code = 429; throw e; }
+    if (!r.ok) { const e = new Error("HTTP " + r.status); e.code = r.status; throw e; }
+    return r.text();
+  }
+  // links that download the games in a new tab, for when this page may not contact other sites
+  function fallbackLinks(site, u, n) {
+    if (site === "lichess") return `<div class="dl-links"><a href="${esc(liGames(u, n))}" target="_blank" rel="noopener">Download your last ${n} Lichess games</a></div>`;
+    const d = new Date(), out = [];
+    for (let i = 0; i < 6; i++) { const y = d.getFullYear(), m = d.getMonth() + 1; out.push(`<a href="${esc(ccMonthPgn(u, y, m))}" target="_blank" rel="noopener">${d.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</a>`); d.setDate(1); d.setMonth(d.getMonth() - 1); }
+    return `<div class="dl-links">${out.join("")}</div>`;
+  }
+  let FETCHING = false, RUN_IMPORT = null;
+  async function fetchMyGames(runImport) {
+    const site = gmSite(), u = $("#gm-user").value.trim(), n = +$("#gm-n").value || 300, st = $("#gm-fetchst");
+    if (!u) { toast(`Type your ${SITE_NAME[site]} username first.`); $("#gm-user").focus(); return; }
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(u)) { st.innerHTML = `<p class="small">That doesn't look like a ${SITE_NAME[site]} username (letters, numbers, - and _ only).</p>`; return; }
+    if (FETCHING) return;
+    FETCHING = true; $("#gm-fetch").disabled = true;
+    state.settings.users = Object.assign({}, state.settings.users, { [site]: u }); touch();
+    const say = (t) => { st.innerHTML = `<p class="small">${esc(t)}</p>`; };
+    try {
+      let text = "";
+      if (site === "lichess") {
+        say(`Downloading your last ${n} games from Lichess...`);
+        text = await getText(liGames(u, n));
+      } else {
+        say("Finding your Chess.com game archive...");
+        const arch = JSON.parse(await getText(`https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`));
+        const months = (arch.archives || []).slice().reverse();
+        let count = 0;
+        for (let i = 0; i < months.length && count < n; i++) {
+          const mm = months[i].match(/(\d{4})\/(\d{2})$/);
+          say(`Downloading ${mm ? new Date(+mm[1], +mm[2] - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "games"}... (${count} games so far)`);
+          let t;
+          try { t = await getText(months[i] + "/pgn"); } catch (e) { if (count) break; throw e; }
+          count += (t.match(/^\[Event /gm) || []).length;
+          text = t + "\n\n" + text;
+        }
+      }
+      const games = (text.match(/^\[Event /gm) || []).length;
+      if (!games) { say(`No games found for "${u}" on ${SITE_NAME[site]}.`); return; }
+      say(`Got ${games} games from ${SITE_NAME[site]}. Analysing...`);
+      await runImport(text);
+      say(`Done: ${games} games from ${SITE_NAME[site]}. They're kept in this browser; press "Get my games" again any time to refresh.`);
+    } catch (e) {
+      if (e && e.code === 404) st.innerHTML = `<p class="small">${SITE_NAME[site]} has no player called "${esc(u)}". Check the spelling${site === "chesscom" ? " (your Chess.com name, not your email)" : ""}.</p>`;
+      else if (e && e.code === 429) st.innerHTML = `<p class="small">${SITE_NAME[site]} says it's busy. Wait a minute and try again.</p>`;
+      else st.innerHTML = `<p class="small">This page couldn't download from ${SITE_NAME[site]} directly${window.claude ? " (pages shown inside Claude can't contact other websites)" : ""}. Download your games with ${site === "lichess" ? "this link" : "one click per month"}, then drop the file${site === "lichess" ? "" : "s"} in the box on the right:</p>${fallbackLinks(site, u, n)}`;
+    } finally { FETCHING = false; $("#gm-fetch").disabled = false; }
+  }
   /* ------------------------------------------------------------ rendering */
   let route = "today", lastAnalysis = null;
   const views = ["today", "courses", "practice", "games", "review", "puzzles", "progress", "prefs", "quiz"];
@@ -1832,6 +1896,7 @@
   }
 
   function renderGames() {
+    renderGmSite();
     const r = lastAnalysis, out = $("#gm-out");
     if (state.profile && !r) {
       const p = state.profile;
@@ -1909,6 +1974,8 @@
     }
     else if (a === "del-custom") { confirmBox("Delete this course and its progress?", () => { const id = el.dataset.c; state.custom = state.custom.filter((x) => x.id !== id); delete state.enabled[id]; for (const k of Object.keys(state.cards)) if (k.startsWith(id + "|")) delete state.cards[k]; touch(); rebuildCourses(); go("courses"); }); }
     else if (a === "theme") { state.settings.theme = el.dataset.t; touch(); render(); }
+    else if (a === "gm-site") { state.settings.site = el.dataset.s; touch(); renderGmSite(); const u = (state.settings.users || {})[el.dataset.s]; $("#gm-user").value = u || ""; $("#gm-fetchst").innerHTML = ""; }
+    else if (a === "gm-fetch") { if (RUN_IMPORT) fetchMyGames(RUN_IMPORT); }
     else if (a === "rv-go") rvGo(+el.dataset.p);
     else if (a === "rv-step") { if (RV) rvGo(RV.ply + (+el.dataset.d)); }
     else if (a === "rv-flip") { if (RV) { RV.flip = !RV.flip; rvBoard(); } }
@@ -2035,6 +2102,8 @@
       try { if (trimmed.length < 2500000) localStorage.setItem(PGN_KEY, JSON.stringify({ user: an.user, text: trimmed })); } catch (err) { /* too big to keep */ }
       renderGames();
     };
+    RUN_IMPORT = runImport;
+    $("#gm-user").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fetchMyGames(runImport); } });
     $("#gm-file").addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []); if (!files.length) return;
       const texts = await Promise.all(files.map((f) => f.text()));

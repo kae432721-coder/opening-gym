@@ -220,6 +220,7 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .drop.over{border-color:var(--accent);background:var(--soft)}
 .imp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
 .imp textarea{width:100%;min-height:120px}
+.dl-links{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.dl-links a{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);font-weight:600;text-decoration:none}
 .meters label{display:grid;grid-template-columns:80px minmax(0,1fr) 36px;gap:10px;align-items:center;margin:6px 0}
 progress{width:100%;height:10px}
 @media(max-width:760px){.imp{grid-template-columns:minmax(0,1fr)}}
@@ -231,13 +232,16 @@ progress{width:100%;height:10px}
     <div class="imp">
       <div>
         <h3>1. Get your games</h3>
-        <ul class="plain small">
-          <li><b>Chess.com:</b> open your profile's game archive and use the download button to save a PGN file (a month at a time works fine).</li>
+        <div class="seg" id="gm-site" role="group" aria-label="Site"><button data-act="gm-site" data-s="chesscom">Chess.com</button><button data-act="gm-site" data-s="lichess">Lichess</button></div>
+        <label class="small" for="gm-user">Your username on that site</label>
+        <input type="text" id="gm-user" autocomplete="off" spellcheck="false" style="width:100%" placeholder="e.g. anshulyadav10">
+        <div class="row"><label class="small" for="gm-n" style="align-self:center">Games</label><select id="gm-n"><option value="100">last 100</option><option value="300" selected>last 300</option><option value="1000">last 1000</option></select><button class="btn" id="gm-fetch" data-act="gm-fetch">Get my games</button></div>
+        <div id="gm-fetchst" aria-live="polite"></div>
+        <details><summary class="small">Other ways to add games</summary><ul class="plain small">
+          <li><b>Chess.com:</b> open your profile's game archive and use the download button to save a PGN file.</li>
           <li><b>Lichess:</b> on your profile choose "Export games" to download a PGN file.</li>
-          <li><b>Chess Scout (scoutv8.py):</b> run <code>python scoutv8.py export yourname</code> and drop the JSON file here.</li>
-        </ul>
-        <label class="small" for="gm-user">Your username (leave empty to guess from the file)</label>
-        <input type="text" id="gm-user" autocomplete="off" style="width:100%">
+          <li><b>Chess Scout (scoutv8.py):</b> run <code>python scoutv8.py export yourname</code> and drop the JSON file on the right.</li>
+        </ul><p class="small">The username box also tells the app which player is you inside a file you drop in.</p></details>
       </div>
       <div>
         <h3>2. Drop it here</h3>
