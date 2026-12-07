@@ -846,6 +846,20 @@ def material_verdict(b0, e, me_white, mv):
     return "miss" if lost_mate else None
 
 
+def mate_verdict(e, me_white):
+    """Lichess's rule for forced mates. Walking into one is judged on how lost you already were (worse than
+    -10 inaccuracy, worse than -7 mistake, else blunder); letting one go on what is left (+7 to +10 mistake,
+    below that blunder). Long mates let go with +10 still on the board are left alone."""
+    cb, cpp = cp_for(e[0], me_white), cp_for(e[4], me_white)
+    if cb is None or cpp is None:
+        return None
+    if mate_in(e[4], not me_white) is not None and mate_in(e[0], not me_white) is None:
+        return "inaccuracy" if cb < -999 else "mistake" if cb < -700 else "blunder"
+    if mate_in(e[0], me_white) is not None and mate_in(e[4], me_white) is None:
+        return None if cpp > 999 else "mistake" if cpp > 700 else "blunder"
+    return None
+
+
 def settled(boards, mvs, white):
     """Material for `white` at the end of a line, letting the side to move finish a pending exchange."""
     end = boards[-1]
@@ -1165,6 +1179,11 @@ def game_facts(g, entry):
                 cls = up
                 loss = max(loss, 20.0 if up == "blunder" else 10.0)
                 acc = min(acc, {"blunder": 25.0, "mistake": 45.0, "miss": 60.0}[up])
+            mt = mate_verdict(e, me_white)
+            if mt and SEVERITY[mt] > SEVERITY.get(cls, 0):
+                cls = mt
+                loss = max(loss, {"blunder": 20.0, "mistake": 10.0, "inaccuracy": 5.0}[mt])
+                acc = min(acc, {"blunder": 25.0, "mistake": 45.0, "inaccuracy": 75.0}[mt])
         rec = {"k": k, "cls": cls, "ph": ph, "loss": round(loss, 1), "wb": round(wb, 1), "wa": round(wa, 1),
                "acc": round(acc, 1), "spent": spent, "left": left, "low": bool(left is not None and base and left < 0.1 * base)}
         F["moves"].append(rec)
