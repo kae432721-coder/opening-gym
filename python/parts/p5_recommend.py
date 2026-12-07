@@ -275,8 +275,8 @@ def report_recommend(p, book, explorer, speed=None, show_all=False):
     good = [r for c, r in grows if r["verdict"] in ("Works well", "Slightly better")]
     if good:
         print(f"  {C.GREEN}Gambits that pay off at your level:{C.RST} " + ", ".join(r["label"].split(" ", 1)[-1] for r in good[:4]))
-    print(f"\n  {C.CYAN}Next:{C.RST} menu 4 (Check an opening) shows any line across every rating level; "
-          f"menu 8 -> 1 (Learn an opening) builds a flashcard deck for it.")
+    print(f"\n  {C.CYAN}Next:{C.RST} menu 6 (Check an opening) shows any line across every rating level; "
+          f"menu 10 -> 1 (Learn an opening) builds a flashcard deck for it.")
     return results
 
 
@@ -546,4 +546,4 @@ def report_scout(p, book, explorer=None, speed=None):
                 "Clock fighter": "Play practical, quick moves and keep the position complicated when they are short of time.",
                 "All-rounder": "No obvious weakness - use the openings above where they score worst."}
         print(f"\n  {C.CYAN}Style tip:{C.RST} {tips[st['archetype']]}")
-    print(f"\n  {C.CYAN}Next:{C.RST} menu 8 -> 4 (Prepare against an opponent) turns their main lines into a flashcard deck.")
+    print(f"\n  {C.CYAN}Next:{C.RST} menu 10 -> 4 (Prepare against an opponent) turns their main lines into a flashcard deck.")
