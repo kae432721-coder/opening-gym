@@ -48,11 +48,14 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 .job-pill.paused i{background:#f3c969;animation:none}
 @keyframes pulse{50%{opacity:.35}}
 @media(max-width:760px){.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(-1*max(4vw,14px));padding:0 max(4vw,14px)}.nav a{flex:none}.stat{margin-left:auto}}
+/* phones: all five sections and the gear fit on one row */
+@media(max-width:560px){.nav{justify-content:space-between;gap:0;padding:0 8px;margin:0 calc(-1*max(4vw,14px))}.nav a{font-size:clamp(12.5px,3.6vw,15px);padding:7px clamp(4px,1.7vw,10px)}.nav a.gear{margin-left:0}.nav .lg{display:none}}
+.nav .sm{display:none}@media(max-width:560px){.nav .sm{display:inline}}
 </style>
 <header class="top">
   <a class="brand" href="#today"><i aria-hidden="true">&#9822;&#xFE0E;</i> Opening Gym</a>
   <nav class="nav" aria-label="Sections">
-    <a href="#today">Home</a><a href="#courses">Openings</a><a href="#games">My games</a><a href="#puzzles">Puzzles</a><a href="#analysis">Analysis</a><a href="#prefs" class="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="gl">Settings</span></a>
+    <a href="#today">Home</a><a href="#courses">Openings</a><a href="#games"><span class="lg">My games</span><span class="sm">Games</span></a><a href="#puzzles">Puzzles</a><a href="#analysis">Analysis</a><a href="#prefs" class="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="gl">Settings</span></a>
   </nav>
   <div class="stat"><button class="job-pill" id="job-pill" data-act="job-pill" hidden title="Background analysis - click to see it"><i aria-hidden="true"></i><span></span></button><div class="ring" id="ring" title="Daily goal"><span id="ring-n">0/20</span></div><div title="Day streak"><span class="flame" id="streak">0</span><span class="lbl"> day streak</span></div></div>
 </header>
@@ -714,7 +717,7 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 #promo[hidden]{display:none}
 #promo button{position:relative;width:64px;height:64px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--lt);cursor:pointer}#promo button:hover,#promo button:focus-visible{background:var(--dk)}#promo .pc{inset:4px;cursor:pointer}
 </style>
-<footer class="foot"><span><span id="sync">Saved in this browser</span> - <button class="lnk" data-act="keys">Keyboard shortcuts (?)</button></span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>). Pieces: cburnett set by Colin M.L. Burnett, from <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noopener">Lichess chessground</a> (GPL-3.0-or-later).</span></footer>
+<footer class="foot"><span><span id="sync">Saved in this browser</span> - <button class="lnk" data-act="keys">Keyboard shortcuts (?)</button></span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 18 (NNUE lite, WebAssembly; Stockfish 10 on older browsers), loaded from unpkg and jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>). Pieces: cburnett set by Colin M.L. Burnett, from <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noopener">Lichess chessground</a> (GPL-3.0-or-later).</span></footer>
 <div id="toast" role="status" hidden></div>
 <div id="keys-help" class="modal" hidden><div role="dialog" aria-modal="true" aria-labelledby="keys-h"><h3 id="keys-h">Keyboard and mouse</h3>
   <ul class="plain small"><li><b>Left / Right arrows</b>: step back and forward through moves (courses, review, analysis, puzzles, practice)</li><li><b>Home / End</b>: jump to the start or end of a game</li><li><b>Enter</b>: next card or puzzle</li><li><b>Tab</b> to a board, then <b>arrow keys + Enter</b>: pick a piece and its square without a mouse</li><li><b>Esc</b>: drop the selected piece</li><li><b>Right-click</b> a square to mark it; <b>right-drag</b> to draw an arrow; left-click clears them</li><li><b>?</b>: show this help</li></ul>
@@ -722,10 +725,10 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261208a"></script>
-<script src="names.js?v=20261208a"></script>
-<script src="courses.js?v=20261208a"></script>
-<script src="review.js?v=20261208a"></script>
-<script src="app.js?v=20261208a"></script>
+<script src="engine.js?v=20261208c"></script>
+<script src="names.js?v=20261208c"></script>
+<script src="courses.js?v=20261208c"></script>
+<script src="review.js?v=20261208c"></script>
+<script src="app.js?v=20261208c"></script>
 </body>
 </html>

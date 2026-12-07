@@ -87,6 +87,7 @@
   const dayNum = (d) => { d = d || new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
   const dayKey = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
   const TODAY = () => dayNum();
+  const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const fmtDay = (n) => new Date(n * 86400000).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric" });
 
   /* ------------------------------------------------------------ courses -> cards */
@@ -971,21 +972,33 @@
   }
 
   // Stockfish.js 10 (npm "stockfish") runs in a web worker, loaded from a public CDN; a second CDN is the fallback
-  const ENGINE_URLS = ["https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.asm.js", "https://unpkg.com/stockfish@10.0.2/src/stockfish.asm.js"];
+  // Stockfish 18 (NNUE "lite", WebAssembly, one thread) where the browser can run it; Stockfish 10 (asm.js) otherwise.
+  // Workers come from a blob that loads the engine from jsDelivr; the WebAssembly file's address rides in the URL fragment.
+  const SF18 = "https://unpkg.com/stockfish@18.0.8/bin/stockfish-18-lite-single";   // jsDelivr refuses this package (over its 150 MB limit)
+  const ENGINE_URLS = [
+    { js: SF18 + ".js", wasm: SF18 + ".wasm", name: "Stockfish 18", ok: () => typeof WebAssembly === "object" && typeof ReadableStream === "function" && !(state.settings && state.settings.oldEngine) },
+    { js: "https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.asm.js", name: "Stockfish 10" },
+    { js: "https://unpkg.com/stockfish@10.0.2/src/stockfish.asm.js", name: "Stockfish 10" },
+  ];
+  let ENGINE_NAME = "Stockfish";
   function makeWorker() {
-    let w = null, cb = null, ecb = null, queue = [], early = [], heard = false, dead = false, i = -1;
+    let w = null, cb = null, ecb = null, queue = [], early = [], heard = false, dead = false, i = -1, name = "";
     const fail = () => { if (ecb) ecb(new Error("The analysis engine couldn't load. Check your internet connection and try again.")); };
     const next = () => {
       if (dead) return;
       const old = w; w = null; queue = early.slice();
       try { if (old) old.terminate(); } catch (e) { /* gone */ }
-      if (++i >= ENGINE_URLS.length) { fail(); return; }
+      do { i++; } while (i < ENGINE_URLS.length && ENGINE_URLS[i].ok && !ENGINE_URLS[i].ok());
+      if (i >= ENGINE_URLS.length) { fail(); return; }
+      const src = ENGINE_URLS[i];
       let nw;
-      try { nw = new Worker(URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(ENGINE_URLS[i])});`], { type: "text/javascript" }))); }
+      try { nw = new Worker(URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(src.js)});`], { type: "text/javascript" })) + (src.wasm ? "#" + encodeURIComponent(src.wasm) : "")); }
       catch (e) { next(); return; }
       w = nw;
-      w.onmessage = (e) => { heard = true; if (cb) cb(e.data); };
-      w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); if (!heard) next(); else fail(); };
+      // a WebAssembly build can fail after its script loads (download or compile): fall back if it never answers
+      const guard = src.wasm ? setTimeout(() => { if (!heard && w === nw) next(); }, 40000) : 0;
+      w.onmessage = (e) => { if (!heard) { heard = true; clearTimeout(guard); ENGINE_NAME = name = src.name; } if (cb) cb(e.data); };
+      w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); if (!heard) { clearTimeout(guard); next(); } else fail(); };
       const q = queue; queue = []; q.forEach((c) => w.postMessage(c));
     };
     next();
@@ -994,8 +1007,11 @@
       listen: (f) => { cb = f; },
       onError: (f) => { ecb = f; },
       terminate: () => { dead = true; try { if (w) w.terminate(); } catch (e) { /* gone */ } },
+      name: () => name,
     };
   }
+  // which engine actually checked a game (each worker may have had to fall back on its own)
+  const poolEngine = () => { const e = POOL && POOL.engines[0]; return (e && e.a && e.a.name && e.a.name()) || ENGINE_NAME; };
   function pool() { if (!POOL) POOL = new RVW.Pool(makeWorker, clamp((navigator.hardwareConcurrency || 2) - 1, 1, 3)); return POOL; }
   function probe() { if (!PROBE) PROBE = new RVW.Engine(makeWorker()); return PROBE; }
   function resetEngines() { try { if (POOL) POOL.quit(); } catch (e) { /* gone */ } POOL = null; }
@@ -1076,7 +1092,7 @@
       if (JOB === job) JOB = null;
       R.running = false;
       if (!ev) { if (RV === R && route === "review") renderReview(); return; }
-      R.ev = ev; R.meta.str = strength();
+      R.ev = ev; R.meta.str = strength(); R.meta.eng = poolEngine();
       finishReview(R, true);
       jobUi();
       if (RESUME_ALL) { RESUME_ALL = false; setTimeout(() => { if (!JOB) analyseAll({ resume: true, quiet: true }); }, 400); }
@@ -1099,7 +1115,7 @@
     const moments = momentsFor(R.rp, R.ev, R.rv, R.meta.me || null, (k) => descOf(R, k));
     moments.forEach((mo) => { mo.clk = R.meta.clk ? R.meta.clk[mo.k] : null; });
     const m = R.meta, old = findReview(R.id);
-    const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
+    const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, eng: m.eng || "", white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
       time: m.time || "", speed: m.speed || "", opening: m.opening || "", link: m.link || "", me: m.me || null, tc: m.tc || "", clk: m.clk || null,
       sans: R.rp.moves.map((x) => x.san), acc: { w: R.rv.acc.w == null ? null : Math.round(R.rv.acc.w * 10) / 10, b: R.rv.acc.b == null ? null : Math.round(R.rv.acc.b * 10) / 10 },
       counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), cv: CLS_V };
@@ -1152,7 +1168,7 @@
       try { ev = await RVW.analyseGame(R.rp, pool(), job.str, (p) => { job.prog = p; jobUi(); }); }
       catch (e) { if (JOB === job) JOB = null; resetEngines(); toast((e && e.message) || "The engine stopped."); jobUi(); return; }
       if (!ev || JOB !== job) return;
-      R.ev = ev; R.meta.str = job.str;
+      R.ev = ev; R.meta.str = job.str; R.meta.eng = poolEngine();
       finishReview(R, true);
       const me = R.meta.me; if (me) ["blunder", "brilliant", "great"].forEach((c) => { job.mine[c] += R.rv.counts[me][c]; });
       job.done++; job.prog = 0;
@@ -1180,7 +1196,7 @@
     const pill = $("#job-pill"); if (!pill) return;
     const saved = jobSaved();
     if (JOB) { pill.hidden = false; pill.querySelector("span").textContent = jobText(); pill.classList.remove("paused"); const pct = JOB.kind === "all" ? (JOB.done + JOB.prog) / JOB.total : JOB.R.prog || 0; pill.style.setProperty("--p", pct.toFixed(3)); }
-    else if (saved && saved.paused && lastAnalysis) { const n = unreviewed().length; pill.hidden = !n; pill.querySelector("span").textContent = `Analysis paused - ${n} games left`; pill.classList.add("paused"); pill.style.setProperty("--p", 0); }
+    else if (saved && saved.paused && lastAnalysis) { const n = unreviewed().length; pill.hidden = !n; pill.querySelector("span").textContent = `Analysis paused - ${pl(n, "game")} left`; pill.classList.add("paused"); pill.style.setProperty("--p", 0); }
     else pill.hidden = true;
     document.title = JOB && JOB.kind === "all" ? `(${JOB.done}/${JOB.total}) Opening Gym` : "Opening Gym";
     renderRvScan();
@@ -1225,6 +1241,11 @@
     const bl = mine.filter((r) => r.cls === "blunder"), worst = mine.filter((r) => RVW.BAD.has(r.cls)).sort((a, b) => b.loss - a.loss)[0];
     if (worst && worst.loss >= 15) out.push(`The turning point was ${moveNo(worst.k)} ${worst.san}${worst.cls === "blunder" ? "??" : worst.cls === "mistake" ? "?" : ""}: ${whose} winning chances fell from ${Math.round(worst.wb)}% to ${Math.round(worst.wa)}%.`);
     else if (!bl.length) out.push(`No blunders at all${mine.some((r) => r.cls === "mistake") ? ", just a few mistakes" : ""}.`);
+    // material thrown away while already winning hardly dents the chances, so say it in plain words
+    const gift = mine.filter((r) => r.matLost >= 2.5 && r.still).sort((a, b) => b.matLost - a.matLost)[0];
+    if (gift && !(worst && worst.loss >= 15 && worst.k === gift.k)) out.push(`Watch ${moveNo(gift.k)} ${gift.san}${gift.cls === "blunder" ? "??" : "?"}: it gave away ${gift.matLost >= 8 ? "the queen" : gift.matLost >= 4.5 ? "a rook's worth" : "a piece"} while ${me ? "you were" : who + " was"} winning.`);
+    const lostMates = mine.filter((r) => r.lostMate).length;
+    if (lostMates) out.push(`${lostMates === 1 ? "One quick mate was" : lostMates + " quick mates were"} missed: always look at your checks first.`);
     const star = mine.filter((r) => r.cls === "brilliant" || r.cls === "great").sort((a, b) => (a.cls === "brilliant" ? 0 : 1) - (b.cls === "brilliant" ? 0 : 1))[0];
     if (star) out.push(`Best moment: ${moveNo(star.k)} ${star.san}${star.cls === "brilliant" ? "!!" : "!"}`);
     const res = m.result, won = res === (side === "w" ? "1-0" : "0-1"), lost = res === (side === "w" ? "0-1" : "1-0");
@@ -1261,7 +1282,7 @@
         <table class="rep-ct rep-ph"><thead><tr><th colspan="3">How each phase went</th></tr></thead><tbody>${phRow("opening", "Opening")}${phRow("middlegame", "Middlegame")}${phRow("endgame", "Endgame")}</tbody></table>
         ${keys.length ? `<h4>Key moments</h4><ul class="rep-keys">${keys.slice(0, 12).map((r) => `<li><button data-act="rv-golook" data-p="${r.k + 1}">${icon(r.cls)}<span><b>${esc(moveNo(r.k) + " " + r.san)}</b> ${esc(RVW.LABEL[r.cls])}${r.color !== m.me && m.me ? " (opponent)" : ""}<small>${esc(descOf(R, r.k).text)}</small></span></button></li>`).join("")}</ul>` : ""}
         <div class="row"><button class="btn go" data-act="rv-start">Start review</button><button class="btn ghost" data-act="rv-deeper">Analyse ${m.str === "deep" ? "again" : "deeper"}</button></div>
-        <p class="small">Engine: Stockfish 10 at ${esc(m.str || strength())} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}). Accuracy uses the Lichess method; labels follow Chess.com's style but its exact rules aren't public.</p>`;
+        <p class="small">Engine: ${esc(m.eng || ENGINE_NAME)} at ${esc(m.str || strength())} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}). Accuracy uses the Lichess method; labels follow Chess.com's style but its exact rules aren't public.</p>`;
     }
     // move list
     let h = "";
@@ -1395,17 +1416,21 @@
     if (u === r.top) { RB.flash("ok"); say(`Yes! ${san} is the best move.`, "okt"); return; }
     if (u === r.uci) { RB.flash("no"); say(`That's the game move again. Try something else.`, "not"); setTimeout(() => { if (RV === R && R.retry) rvBoard(); }, 900); return; }
     say(`Checking ${san}...`);
-    let wa;
-    if (!b.moves().length) wa = b.inCheck() ? 100 : 50;
+    let res = null;
+    if (!b.moves().length) res = { wa: b.inCheck() ? 100 : 50, wb: r.wb, loss: b.inCheck() ? 0 : Math.max(0, r.wb - 50), gives: false, mateBest: null, mateMine: b.inCheck() ? 1 : null };
     else {
-      try { const lim = RVW.STRENGTH[R.meta.str || strength()]; const res = await probe().analyse(P.fen, { depth: lim.depth, movetime: lim.movetime, multipv: 1, searchmoves: u }); wa = RVW.winPct(res.lines[0] || { cp: 0 }); }
+      try { res = await engineLoss(P.board, u); }
       catch (e) { PROBE = null; say("The engine isn't available right now."); return; }
     }
     if (RV !== R || !R.retry) return;
-    const loss = Math.max(0, r.wb - wa), best = descOf(R, k).bestSan;
+    const wa = res.wa, best = descOf(R, k).bestSan;
+    const back = () => setTimeout(() => { if (RV === R && R.retry) { RB.interactive = true; RB.set(P.board.copy(), RB.orient, RB.last, {}); } }, 1400);
+    if (res.mateBest && !res.mateMine && res.mateBest <= 4) { RB.flash("no"); say(`${san} keeps an advantage, but there's a forced mate here. Try again.`, "not"); back(); return; }
+    if (res.gives) { RB.flash("no"); say(`${san} keeps the advantage, but it gives away about ${Math.round(res.matLost)} pawns' worth of material compared with ${best}. Try again.`, "not"); back(); return; }
+    const loss = res.loss;
     if (loss < 2) { RB.flash("ok"); say(`Excellent! ${san} works as well as the engine's ${best}.`, "okt"); }
     else if (loss < 5) { RB.flash("ok"); say(`Good: ${san} is fine, though ${best} is a little stronger.`, "okt"); }
-    else { RB.flash("no"); say(`Not quite: after ${san} your chances would be ${Math.round(wa)}% instead of ${Math.round(r.wb)}%. Try again.`, "not"); setTimeout(() => { if (RV === R && R.retry) { RB.interactive = true; RB.set(P.board.copy(), RB.orient, RB.last, {}); } }, 1600); }
+    else { RB.flash("no"); say(`Not quite: after ${san} the chances would be ${Math.round(wa)}% instead of ${Math.round(res.wb)}%. Try again.`, "not"); setTimeout(() => { if (RV === R && R.retry) { RB.interactive = true; RB.set(P.board.copy(), RB.orient, RB.last, {}); } }, 1600); }
   }
   async function rvCoach() {
     const R = RV, k = R ? R.ply - 1 : -1; if (!SAMPLE || k < 0 || !R.rv) return;
@@ -1423,7 +1448,7 @@
   function renderRvScan() {
     const el = $("#rv-scanst"); if (!el) return;
     const saved = jobSaved(), running = JOB && JOB.kind === "all", left = lastAnalysis ? unreviewed().length : 0;
-    if (lastAnalysis) $("#gm-an-n").textContent = `${lastAnalysis.an.games.length} games from ${lastAnalysis.an.user}: ${lastAnalysis.an.games.length - left} analysed${left ? `, ${left} to go` : ""}`;
+    if (lastAnalysis) { const n = lastAnalysis.an.games.length; $("#gm-an-n").textContent = `${n} game${n === 1 ? "" : "s"} from ${lastAnalysis.an.user}: ${n - left} analysed${left ? `, ${left} to go` : ""}`; }
     const ctl = $("#rv-all") && $("#rv-all").parentElement;
     if (ctl) ctl.hidden = !lastAnalysis || running || !left;
     $$("#rv-str button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === strength()));
@@ -1714,11 +1739,19 @@
   }
   function pzSay(text, kind, extra) { if (!PZ || !PZ.cur) return; PZ.cur.msg = { text, kind: kind || "", extra: extra || "" }; renderPzSide(); }
   function pzExpected() { const c = PZ.cur, p = c.p; return p.kind === "win" && p.line ? p.line[c.step * 2] : p.kind === "fame" ? p.mo.uci : p.mo.top; }
-  async function engineLoss(board, uci, wb) {
-    const lim = RVW.STRENGTH[strength()];
-    const res = await probe().analyse(board.fen(), { depth: Math.min(lim.depth, 13), movetime: 3000, multipv: 1, searchmoves: uci });
-    const wa = RVW.winPct(res.lines[0] || { cp: 0 });
-    return { wa, loss: Math.max(0, wb - wa) };
+  // judge a move the puzzle didn't expect: winning chances AND centipawns, because in a won position
+  // win chances barely move even when a queen is given away (or a quick mate is let go)
+  async function engineLoss(board, uci) {
+    const lim = RVW.STRENGTH[strength()], depth = Math.min(lim.depth, 13), eng = probe();
+    const best = await eng.analyse(board.fen(), { depth, movetime: 2000, multipv: 1 });
+    const mine = await eng.analyse(board.fen(), { depth, movetime: 2500, multipv: 1, searchmoves: uci });
+    const lb = best.lines[0] || { cp: 0 }, lm = mine.lines[0] || { cp: 0 };
+    const cp = (l) => (l.mate != null ? (l.mate > 0 ? 5000 : -5000) : clamp(l.cp, -5000, 5000));
+    const wb = RVW.winPct(lb), wa = RVW.winPct(lm), white = board.white;
+    const matLost = RVW.settled(RVW.playLine(board, lb.pv || [], 8), white) - RVW.settled(RVW.playLine(board, lm.pv && lm.pv.length ? lm.pv : [uci], 8), white);
+    const cpLoss = cp(lb) - cp(lm);
+    // the same test the review uses: worse by 2.5+ pawns AND material really given up
+    return { wb, wa, loss: Math.max(0, wb - wa), cpLoss, matLost, gives: cpLoss >= 250 && matLost >= 2.5, mateBest: lb.mate > 0 ? lb.mate : null, mateMine: lm.mate > 0 ? lm.mate : null };
   }
   async function onPuzzleMove(m) {
     const c = PZ && PZ.cur; if (!c || c.done || c.busy) return;
@@ -1761,14 +1794,18 @@
     if (p.kind === "check" || (p.kind === "win" && c.step === 0)) {
       c.busy = true; pzSay(`Checking ${san} with the engine...`, "info");
       let res = null;
-      try { res = await engineLoss(before, u, p.mo.wb); } catch (e) { PROBE = null; }
+      try { res = await engineLoss(before, u); } catch (e) { PROBE = null; }
       c.busy = false;
       if (!PZ || PZ.cur !== c) return;
       if (res) {
-        if (p.kind === "check" && res.loss < 5) { c.board = after; return pzSolved(c, san, `${san} is safe: your chances stay at ${Math.round(res.wa)}% (the engine's choice was ${p.mo.best}).`, m); }
-        if (p.kind === "win" && res.loss < 3 && res.wa >= 60) { c.board = after; return pzSolved(c, san, `${san} works too: your chances are ${Math.round(res.wa)}%.`, m); }
+        const keepsMate = !res.mateBest || !!res.mateMine;
+        if (p.kind === "check" && res.loss < 5 && !res.gives) { c.board = after; return pzSolved(c, san, `${san} is safe: your chances stay at ${Math.round(res.wa)}% (the engine's choice was ${p.mo.best}).`, m); }
+        if (p.kind === "win" && keepsMate && res.loss < 3 && res.wa >= 60 && !res.gives) { c.board = after; return pzSolved(c, san, `${san} works too: ${res.mateMine ? `it still mates in ${res.mateMine}` : `your chances are ${Math.round(res.wa)}%`}.`, m); }
         PB.flash("no"); SND.play("bad"); c.failed = true;
-        pzSay(p.kind === "check" ? `${san} still costs you: your chances would drop from ${p.mo.wb}% to ${Math.round(res.wa)}%. Try again.` : `${san} isn't the win: your chances would be ${Math.round(res.wa)}% instead of ${p.mo.wb}%. Try again.`, "no", "retry");
+        const pawns = Math.round(res.matLost);
+        pzSay(p.kind === "check"
+          ? (res.loss >= 5 ? `${san} still costs you: your chances would drop from ${Math.round(res.wb)}% to ${Math.round(res.wa)}%. Try again.` : `${san} keeps you winning, but it gives away about ${pawns} pawn${pawns === 1 ? "" : "s"}' worth of material. Find a move that doesn't. Try again.`)
+          : (res.mateBest && !res.mateMine ? `${san} doesn't mate: there's a forced mate here. Try again.` : (res.gives ? `${san} isn't the win: the best move gains about ${pawns} more pawn${pawns === 1 ? "" : "s"}' worth. Try again.` : `${san} isn't the win: your chances would be ${Math.round(res.wa)}% instead of ${Math.round(res.wb)}%. Try again.`)), "no", "retry");
         return undo(1400);
       }
     }
@@ -2049,9 +2086,9 @@
       }
       const games = (text.match(/^\[Event /gm) || []).length;
       if (!games) { say(`No games found for "${u}" on ${SITE_NAME[site]}.`); return; }
-      say(`Got ${games} games from ${SITE_NAME[site]}. Analysing...`);
+      say(`Got ${pl(games, "game")} from ${SITE_NAME[site]}. Analysing...`);
       await runImport(text);
-      say(`Done: ${games} games from ${SITE_NAME[site]}. They're kept in this browser; press "Get my games" again any time to refresh.`);
+      say(`Done: ${pl(games, "game")} from ${SITE_NAME[site]}. They're kept in this browser; press "Get my games" again any time to refresh.`);
     } catch (e) {
       if (e && e.code === 404) st.innerHTML = `<p class="small">${SITE_NAME[site]} has no player called "${esc(u)}". Check the spelling${site === "chesscom" ? " (your Chess.com name, not your email)" : ""}.</p>`;
       else if (e && e.code === 429) st.innerHTML = `<p class="small">${SITE_NAME[site]} says it's busy. Wait a minute and try again.</p>`;
@@ -2326,7 +2363,7 @@
       else if (tw.real) h += `<p class="threat"><b>Threat:</b> ${esc(them)} wants ${esc(tw.sans[0])}${tw.mate ? ` (mate in ${tw.mate})` : ""}${tw.sans.length > 1 ? ` <span class="small">then ${esc(tw.sans.slice(1).join(" "))}</span>` : ""}</p>`;
       else h += `<p class="small">No direct threat. ${esc(them)}'s best idea would be ${esc(tw.sans[0])}.</p>`;
     }
-    const note = engOn(ctx, "lines") || engOn(ctx, "threat") ? `<p class="small eng-note">Stockfish 10${res && res.main ? `, depth ${res.main.depth}` : ""}.${engOn(ctx, "lines") ? " Green arrow: best move." : ""}${engOn(ctx, "threat") ? " Red arrow: the threat." : ""}</p>` : "";
+    const note = engOn(ctx, "lines") || engOn(ctx, "threat") ? `<p class="small eng-note">${ENGINE_NAME}${res && res.main ? `, depth ${res.main.depth}` : ""}.${engOn(ctx, "lines") ? " Green arrow: best move." : ""}${engOn(ctx, "threat") ? " Red arrow: the threat." : ""}</p>` : "";
     out.innerHTML = engChips(ctx) + (h ? `<div class="eng-out">${h}${note}</div>` : "");
   }
   function renderEngPrefs() {
@@ -2792,7 +2829,7 @@
     if (!lastAnalysis) items.push(row("Q", "Get your games", "Type your Chess.com or Lichess username. You'll see your results, style and the openings that suit you.", `<a class="btn sm" href="#games">Get games</a>`));
     else if (job) items.push(row("Q", "Analysing your games", `${esc(jobText())}. It keeps going while you use the app.`, `<a class="btn ghost sm" href="#games">View</a>`));
     else if (left) items.push(row("Q", `${left} game${left === 1 ? "" : "s"} not analysed yet`, "Stockfish finds your blunders, missed wins and brilliant moves, and turns your mistakes into puzzles.", `<button class="btn sm" data-act="all-go">Analyse</button>`));
-    else items.push(row("Q", "Your games are analysed", `${lastAnalysis.an.games.length} games from ${esc(lastAnalysis.an.user)}. See your mistakes and opening tree.`, `<a class="btn ghost sm" href="#games">My games</a>`, true));
+    else items.push(row("Q", "Your games are analysed", `${pl(lastAnalysis.an.games.length, "game")} from ${esc(lastAnalysis.an.user)}. See your mistakes and opening tree.`, `<a class="btn ghost sm" href="#games">My games</a>`, true));
     // 3. puzzles
     const pzl = allPuzzles(), pzDueN = pzl.filter((p) => pzDue(p)).length;
     if (pzDueN) items.push(row("R", `${pzDueN} puzzle${pzDueN === 1 ? "" : "s"} from your own games`, "Positions where you blundered or missed a win. They come back until you solve them.", `<button class="btn sm" data-act="pz-daily">Solve</button>`));
@@ -2995,9 +3032,30 @@
     if (o.blurb) c.blurb = o.blurb;
     return c;
   }
+  // Two named lines can reach the same position by different move orders and then disagree about your move.
+  // Practice can only ask one answer per position, so a line that disagrees stops just before that point.
+  function oneMovePerPosition(seqs, side) {
+    const mine = new Map(), out = [];
+    for (const sq of seqs) {
+      const b = new E.Board(); let cut = sq.length;
+      for (let i = 0; i < sq.length; i++) {
+        if ((i % 2 === 0) === (side === "w")) {
+          const k = b.epd(), have = mine.get(k);
+          if (have && have !== sq[i]) { cut = i; break; }
+          if (!have) mine.set(k, sq[i]);
+        }
+        try { b.push(b.parse(sq[i])); } catch (e) { cut = i; break; }
+      }
+      const t = sq.slice(0, cut);
+      while (t.length > 1 && (t.length % 2 === 1) !== (side === "w")) t.pop();
+      if (t.length) out.push(t);
+    }
+    return out.filter((t, i) => !out.some((x, j) => j !== i && (x.join(" ").startsWith(t.join(" ") + " ") || (j < i && x.join(" ") === t.join(" ")))));
+  }
   // name each line after the deepest named position it reaches, and say where the moves came from
   function dbLines(c, seqs, done, how) {
     const fam = c.fam || c.name, f0 = fam.split(":")[0], side = c.side;
+    seqs = oneMovePerPosition(seqs, side);
     const short = (nm) => {
       if (!nm || nm === fam) return "Main line";
       if (nm.startsWith(fam)) return nm.slice(fam.length).replace(/^[\s:,]+/, "") || "Main line";
@@ -3230,6 +3288,7 @@
     catch (e) { const e2 = new Error("Couldn't reach the Lichess opening explorer from this page."); e2.net = true; throw e2; }
     if (r.status === 401) { const e = new Error("Lichess says the token is no longer valid. Connect again in Settings."); e.auth = true; throw e; }
     if (r.status === 429) { const e = new Error("Lichess asks us to slow down; try again in a minute."); e.rate = true; throw e; }
+    if (r.status === 400 && grp === 0) return explorerAt(sans, speed, 400);   // older name for the lowest rating band
     if (!r.ok) throw new Error("Lichess explorer: HTTP " + r.status);
     const j = await r.json(), d = { white: j.white || 0, draws: j.draws || 0, black: j.black || 0 };
     IDB.set(key, { at: Date.now(), d });
@@ -3290,7 +3349,7 @@
       if (lastAnalysis) {
         const { an, rep } = lastAnalysis;
         const mine = repertoireCourse(an, 3);
-        if (mine) { mine.rec = true; add(mine, `Your own most-played lines from ${an.games.length} games, so your usual moves become automatic.`, "mine"); }
+        if (mine) { mine.rec = true; add(mine, `Your own most-played lines from ${pl(an.games.length, "game")}, so your usual moves become automatic.`, "mine"); }
         for (const [key, color, label] of [["w", "w", "as White"], ["e4", "b", "as Black against 1.e4"], ["d4", "b", "as Black against 1.d4"]]) {
           const top = [...rep.groups[key].entries()].filter(([nm, p]) => p.n >= 5 && !GENERIC.test(nm) && nm !== "Unknown").sort((a, b) => b[1].n - a[1].n)[0];
           if (top) add(courseForFamily(top[0], color), `${top[0]} is your most common opening ${label}: ${top[1].n} games, you score ${Math.round(score(top[1]))}%.`, "games", color, 1);
@@ -3414,7 +3473,10 @@
     if (!cc) return;
     const c = cc.course, s = courseStats(cc), on = !!state.enabled[c.id];
     if (studyPos.c !== id) studyPos = { c: id, l: 0, ply: Math.min(cc.lines[0].moves.length, cc.lines[0].start || 0) };
+    // a database course can be re-finished while it's open: keep the place valid
+    if (studyPos.l >= cc.lines.length) { studyPos.l = 0; studyEx = null; }
     const L = cc.lines[studyPos.l];
+    if (studyPos.ply > L.moves.length) studyPos.ply = L.moves.length;
     $("#co-head").innerHTML = `<p class="crumb"><a href="#courses">Openings</a></p><h2>${esc(c.name)}</h2><p>${esc(c.blurb)}</p>
       <div class="row"><button class="btn" data-act="course-practice" data-c="${esc(id)}">${s.due ? `Review ${s.due} due` : "Learn new moves"}</button>
       <button class="btn ghost" data-act="toggle" data-c="${esc(id)}">${on ? "Remove from daily practice" : "Add to daily practice"}</button>
@@ -3553,7 +3615,7 @@
     const grp = (m, min) => [...m.entries()].filter(([, p]) => p.n >= min).sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, p]) => row(k, p)).join("");
     const st = r.rep;
     out.innerHTML = `
-      <section class="panel"><h3>${esc(r.an.user)}: results from ${r.an.games.length} games</h3>
+      <section class="panel"><h3>${esc(r.an.user)}: results from ${pl(r.an.games.length, "game")}</h3>
         <p class="small">Score = points per 100 games (win 1, draw half). vs rating = extra points per 100 games compared with what the ratings predicted.</p>
         ${tbl(row("All games", st.all) + row("As White", st.w) + row("As Black", st.bl) + Object.entries(st.speeds).sort((a, b) => b[1].n - a[1].n).map(([k, p]) => row(k[0].toUpperCase() + k.slice(1), p)).join(""))}</section>
       <section class="panel"><h3>Your style: ${esc(st.arche)}</h3>
@@ -3838,6 +3900,8 @@
       $("#gm-user").value = an.user;
       lastAnalysis = { an, rep: buildReport(an) };
       if (trimmed.length < 30000000) IDB.set("pgn", { user: an.user, text: trimmed });
+      const more = $("#gm-more"); if (more) more.open = false;
+      if ($("#gm-paste").value.trim() === trimmed) $("#gm-paste").value = "";
       renderGames();
       refreshRecs({ quiet: true });
     };

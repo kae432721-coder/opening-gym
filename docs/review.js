@@ -277,7 +277,7 @@
   const BAD = new Set(["inaccuracy", "mistake", "miss", "blunder"]);
 
   const RANK = { inaccuracy: 1, miss: 2, mistake: 2, blunder: 3 };
-  const cpOf = (s) => (!s ? null : s.mate != null ? (s.mate > 0 ? 2000 : -2000) : Math.max(-2000, Math.min(2000, s.cp)));
+  const cpOf = (s) => (!s ? null : s.mate != null ? (s.mate > 0 ? 5000 : -5000) : Math.max(-5000, Math.min(5000, s.cp)));
   // what the move really costs in material (best line vs the line after the move, exchanges finished), and lost short mates
   function materialVerdict(board, e0, mv) {
     const s0 = parseScore(e0.s), sp = parseScore(e0.ps);
@@ -288,8 +288,10 @@
     const white = board.white;
     const best = playLine(board, e0.pv, 8), played = playLine(board, e0.ppv || [mv.uci], 8);
     const matLost = settled(best, white) - settled(played, white);
-    if (cb - cpp >= 250 && matLost >= 2.5) return { cls: matLost >= 4.5 ? "blunder" : "mistake", info: { matLost, still: winPct(sp) >= 90 } };
-    if (lostMate) return { cls: "miss", info: { lostMate: s0.mate, still: winPct(sp) >= 90 } };
+    // only where win chances are pinned near 0% or 100% and can't show it; elsewhere the drop in chances already does
+    const wa = winPct(sp);
+    if (cb - cpp >= 250 && matLost >= 2.5 && (wa >= 85 || wa <= 15)) return { cls: matLost >= 4.5 ? "blunder" : "mistake", info: { matLost, still: wa >= 85 } };
+    if (lostMate) return { cls: "miss", info: { lostMate: s0.mate, still: wa >= 85 } };
     return null;
   }
 
@@ -441,7 +443,7 @@
         break;
       }
       case "miss": head = `${r.san} is a miss`;
-        text = r.lostMate ? `${bestSan} mates in ${r.lostMate}${bestLine ? ` (${bestLine})` : ""}. ${r.still ? `${cap1(W.sub)} ${W.v("are", "is")} still winning, but always look at every check first.` : "This lets the chance slip."}`
+        text = r.lostMate ? `${bestSan} mates in ${r.lostMate}${bestLine ? ` (${bestLine})` : ""}. ${r.still ? `${cap1(W.sub)} ${W.v("are", "is")} still winning, but always look at your checks first.` : "This lets the chance slip."}`
           : `${cap1(W.oppPos)} last move was a mistake, and ${bestSan} would have ${gainOf()}. This lets the chance slip.`; break;
       case "inaccuracy": head = `${r.san} is an inaccuracy`; text = `${bestSan} was better. ${cap1(W.pos)} winning chances go from ${pct(r.wb)} to ${pct(r.wa)}.`; break;
       case "mistake": head = `${r.san} is a mistake`; text = `${reasonOf()}${r.matLost && r.still ? ` ${cap1(W.sub)} ${W.v("are", "is")} still winning, but giving material away makes it much harder.` : ""} Best was ${bestSan}${s0 && s0.mate > 0 ? `, which mates in ${s0.mate}` : ""}.`; break;
