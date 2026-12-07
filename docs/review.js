@@ -276,6 +276,23 @@
   const LABEL = { brilliant: "Brilliant", great: "Great move", best: "Best", excellent: "Excellent", good: "Good", book: "Book", inaccuracy: "Inaccuracy", mistake: "Mistake", miss: "Miss", blunder: "Blunder", forced: "Forced" };
   const BAD = new Set(["inaccuracy", "mistake", "miss", "blunder"]);
 
+  const RANK = { inaccuracy: 1, miss: 2, mistake: 2, blunder: 3 };
+  const cpOf = (s) => (!s ? null : s.mate != null ? (s.mate > 0 ? 2000 : -2000) : Math.max(-2000, Math.min(2000, s.cp)));
+  // what the move really costs in material (best line vs the line after the move, exchanges finished), and lost short mates
+  function materialVerdict(board, e0, mv) {
+    const s0 = parseScore(e0.s), sp = parseScore(e0.ps);
+    const cb = cpOf(s0), cpp = cpOf(sp);
+    if (cb == null || cpp == null) return null;
+    const lostMate = s0.mate != null && s0.mate > 0 && s0.mate <= 4 && !(sp.mate != null && sp.mate > 0);
+    if (cb - cpp < 250 && !lostMate) return null;
+    const white = board.white;
+    const best = playLine(board, e0.pv, 8), played = playLine(board, e0.ppv || [mv.uci], 8);
+    const matLost = settled(best, white) - settled(played, white);
+    if (cb - cpp >= 250 && matLost >= 2.5) return { cls: matLost >= 4.5 ? "blunder" : "mistake", info: { matLost, still: winPct(sp) >= 90 } };
+    if (lostMate) return { cls: "miss", info: { lostMate: s0.mate, still: winPct(sp) >= 90 } };
+    return null;
+  }
+
   // label every move. ev[k] = analysis of the position before move k. isBook(epdAfter, ply) says if a position is opening theory.
   function classify(rp, ev, isBook) {
     const n = rp.moves.length, recs = [];
@@ -310,6 +327,13 @@
       else if (loss >= 2) cls = "good";
       else if (isTop || wa >= wb - 0.3) cls = "best";
       else cls = "excellent";
+      // Win chances barely move when one side is far ahead: giving away a queen at +18 still leaves 99%.
+      // A move that throws away material the engine confirms is gone, or lets a short forced mate slip,
+      // is graded on that instead (the review says you're still winning).
+      if (!mates && !isTop && P.nLegal > 1 && !inBook) {
+        const up = materialVerdict(P.board, e0, mv);
+        if (up && RANK[up.cls] > (RANK[cls] || 0)) { cls = up.cls; Object.assign(r, up.info); r.acc = Math.min(r.acc, up.cls === "blunder" ? 25 : up.cls === "mistake" ? 45 : 60); }
+      }
       // brilliant: a sound sacrifice that is best or nearly best, when you weren't already winning anyway
       if ((cls === "best" || cls === "excellent") && !mates) {
         const sac = sacrifice(P.board, mv.m);
@@ -416,10 +440,14 @@
           : `The only move that holds. The next best${alt ? ", " + alt + "," : ""} would drop ${W.pos} chances to ${pct(r.w2)}.`;
         break;
       }
-      case "miss": head = `${r.san} is a miss`; text = `${cap1(W.oppPos)} last move was a mistake, and ${bestSan} would have ${gainOf()}. This lets the chance slip.`; break;
+      case "miss": head = `${r.san} is a miss`;
+        text = r.lostMate ? `${bestSan} mates in ${r.lostMate}${bestLine ? ` (${bestLine})` : ""}. ${r.still ? `${cap1(W.sub)} ${W.v("are", "is")} still winning, but always look at every check first.` : "This lets the chance slip."}`
+          : `${cap1(W.oppPos)} last move was a mistake, and ${bestSan} would have ${gainOf()}. This lets the chance slip.`; break;
       case "inaccuracy": head = `${r.san} is an inaccuracy`; text = `${bestSan} was better. ${cap1(W.pos)} winning chances go from ${pct(r.wb)} to ${pct(r.wa)}.`; break;
-      case "mistake": head = `${r.san} is a mistake`; text = `${reasonOf()} Best was ${bestSan}.`; break;
-      case "blunder": head = `${r.san} is a blunder`; text = `${reasonOf()} Best was ${bestSan}, which ${s0 && s0.mate > 0 ? `mates in ${s0.mate}` : `keeps ${W.pos} chances at ${pct(r.wb)}`}.`; break;
+      case "mistake": head = `${r.san} is a mistake`; text = `${reasonOf()}${r.matLost && r.still ? ` ${cap1(W.sub)} ${W.v("are", "is")} still winning, but giving material away makes it much harder.` : ""} Best was ${bestSan}${s0 && s0.mate > 0 ? `, which mates in ${s0.mate}` : ""}.`; break;
+      case "blunder": head = `${r.san} is a blunder`; text = r.matLost && r.still
+        ? `${reasonOf()} ${cap1(W.sub)} ${W.v("are", "is")} still winning, but that throws away a big part of ${W.pos} lead. Best was ${bestSan}${s0 && s0.mate > 0 ? `, which mates in ${s0.mate}` : ""}.`
+        : `${reasonOf()} Best was ${bestSan}, which ${s0 && s0.mate > 0 ? `mates in ${s0.mate}` : `keeps ${W.pos} chances at ${pct(r.wb)}`}.`; break;
       default: head = r.san; text = "";
     }
     const after = rp.pos[k + 1];

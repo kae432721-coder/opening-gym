@@ -922,6 +922,11 @@
       if (!db) { try { return JSON.parse(localStorage.getItem("og-" + k) || "null"); } catch (e) { return null; } }
       return new Promise((res) => { try { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => res(null); } catch (e) { res(null); } });
     },
+    async del(k) {
+      const db = await this.open();
+      if (!db) { try { localStorage.removeItem("og-" + k); } catch (e) { /* ok */ } return; }
+      try { db.transaction("kv", "readwrite").objectStore("kv").delete(k); } catch (e) { /* ok */ }
+    },
     async set(k, v) {
       const db = await this.open();
       if (!db) { try { localStorage.setItem("og-" + k, JSON.stringify(v)); } catch (e) { /* full */ } return false; }
@@ -932,7 +937,7 @@
   function saveReviews(now) {
     REV.list.sort((a, b) => b.when - a.when);
     REV.list = REV.list.slice(0, 5000);
-    REV.list.forEach((g, i) => { if (i >= 60) delete g.ev; });
+    REV.list.forEach((g) => { if (g.ev) { IDB.set("ev:" + g.id, g.ev); delete g.ev; g.hasEv = true; } });
     clearTimeout(REV_T);
     if (now) IDB.set("reviews", REV); else REV_T = setTimeout(() => { REV_T = null; IDB.set("reviews", REV); }, 900);
     if (store.revRef) { clearTimeout(store.revTimer); store.revTimer = setTimeout(flushReviews, 2500); }
@@ -1044,8 +1049,18 @@
     const m = Object.assign({}, saved ? stripEv(saved) : {}, meta, { id });
     if (saved && !meta.me && saved.me) m.me = saved.me;
     RV = { id, meta: m, rp, ev: null, rv: null, desc: [], ply: k != null ? clamp(k + 1, 0, rp.moves.length) : 0, flip: false, view: "move", retry: false, tab: k != null ? "moves" : "report" };
-    if (saved && saved.ev && saved.ev.length === rp.moves.length) { RV.ev = saved.ev; finishReview(RV, false); }
-    else startAnalysis(RV);
+    const R = RV;
+    if (saved && saved.ev && saved.ev.length === rp.moves.length) { R.ev = saved.ev; finishReview(R, false); }
+    else if (saved && saved.hasEv) {
+      R.loading = true;
+      IDB.get("ev:" + id).then((ev) => {
+        R.loading = false;
+        if (RV !== R) return;
+        if (ev && ev.length === rp.moves.length) { R.ev = ev; finishReview(R, false); } else startAnalysis(R);
+        if (route === "review") renderReview();
+      });
+    }
+    else startAnalysis(R);
     go("review");
   }
   async function startAnalysis(R) {
@@ -1087,7 +1102,8 @@
     const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
       time: m.time || "", speed: m.speed || "", opening: m.opening || "", link: m.link || "", me: m.me || null, tc: m.tc || "", clk: m.clk || null,
       sans: R.rp.moves.map((x) => x.san), acc: { w: R.rv.acc.w == null ? null : Math.round(R.rv.acc.w * 10) / 10, b: R.rv.acc.b == null ? null : Math.round(R.rv.acc.b * 10) / 10 },
-      counts: R.rv.counts, moments, ev: R.ev, how: m.how || "", ph: phaseAcc(R) };
+      counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), cv: CLS_V };
+    IDB.set("ev:" + R.id, R.ev);
     REV.list = REV.list.filter((x) => x.id !== R.id); REV.list.unshift(g);
     saveReviews(); syncMistakes();
   }
@@ -1108,6 +1124,8 @@
   function jobSaved() { try { return JSON.parse(localStorage.getItem(JOB_KEY) || "null"); } catch (e) { return null; } }
   function jobSave(o) { try { if (o) localStorage.setItem(JOB_KEY, JSON.stringify(o)); else localStorage.removeItem(JOB_KEY); } catch (e) { /* ok */ } }
   const unreviewed = () => recentImported().map(metaFromImport).filter((m) => !findReview(gameId(m)));
+  // imported games graded by older rules whose engine numbers weren't kept, so only a new check can re-grade them
+  const staleReviews = () => recentImported().map(metaFromImport).filter((m) => { const g = findReview(gameId(m)); return g && g.cv !== CLS_V && !g.ev && !g.hasEv; });
   function askNotify() { try { if (!window.claude && "Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* no notifications */ } }
   function notifyDone(text) {
     try { if (!window.claude && "Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("Opening Gym", { body: text }); } catch (e) { /* ok */ }
@@ -1115,17 +1133,17 @@
   async function analyseAll(opts) {
     opts = opts || {};
     if (!lastAnalysis) { toast("Get your games on My games first."); go("games"); return; }
-    let todo = unreviewed();
+    let todo = opts.recheck ? staleReviews() : unreviewed();
     if (opts.limit) todo = todo.slice(0, opts.limit);
-    if (!todo.length) { jobSave(null); jobUi(); if (!opts.quiet) toast("Every imported game is already analysed."); return; }
+    if (!todo.length) { if (!opts.recheck) jobSave(null); jobUi(); if (!opts.quiet) toast(opts.recheck ? "Nothing left to check again." : "Every imported game is already analysed."); return; }
     cancelJob();
     if (!opts.resume) askNotify();
     const job = JOB = { kind: "all", total: todo.length, done: 0, prog: 0, t0: Date.now(), perGame: null, str: opts.str || strength(), mine: { blunder: 0, brilliant: 0, great: 0 } };
-    if (!opts.limit) jobSave({ kind: "all", str: job.str, paused: false });
+    if (!opts.limit && !opts.recheck) jobSave({ kind: "all", str: job.str, paused: false });
     jobUi();
     for (const meta of todo) {
       if (JOB !== job) return;
-      if (findReview(gameId(meta))) { job.done++; continue; }
+      if (!opts.recheck && findReview(gameId(meta))) { job.done++; continue; }
       const R = { id: gameId(meta), meta: Object.assign({}, meta), rp: RVW.replay(meta.sans), desc: [] };
       R.meta.id = R.id;
       if (!R.rp.moves.length) { job.done++; continue; }
@@ -1143,7 +1161,7 @@
       if (Date.now() - HUB_T > 2500) { HUB_T = Date.now(); if (route === "puzzles" && !PZ && !LP) renderPuzzles(); else if (route === "games") renderGames(); else if (route === "today") renderToday(); }
     }
     if (JOB !== job) return;
-    JOB = null; if (!opts.limit) jobSave(null);
+    JOB = null; if (!opts.limit && !opts.recheck) jobSave(null);
     const msg = `Analysed ${job.total} game${job.total === 1 ? "" : "s"}: ${job.mine.brilliant + job.mine.great} great or brilliant moves and ${job.mine.blunder} blunders by you.`;
     jobUi(); toast(msg); notifyDone(msg); saveReviews(true);
     if (route === "games" || route === "today") render(); else if (route === "puzzles") renderPuzzles();
@@ -1224,6 +1242,7 @@
     let st = "";
     if (R.running) st = `<div class="panel rv-run"><p id="rv-prog-t">${R.prog ? `Analysing with Stockfish... ${Math.round(100 * R.prog)}%` : "Starting the engine..."}</p><progress id="rv-prog" max="1" value="${R.prog || 0}"></progress><p class="small">You can step through the moves while it works.</p><button class="btn ghost sm" data-act="rv-stop">Stop</button></div>`;
     else if (R.error) st = `<div class="panel"><p>${esc(R.error)}</p><button class="btn" data-act="rv-again">Try again</button></div>`;
+    else if (R.loading) st = `<div class="panel"><p class="small">Loading the saved analysis...</p></div>`;
     else if (!done) st = `<div class="panel"><p>Analysis stopped.</p><button class="btn" data-act="rv-again">Analyse this game</button></div>`;
     $("#rv-status").innerHTML = st;
     const tab = done ? R.tab || "report" : "moves";
@@ -1413,6 +1432,8 @@
       el.innerHTML = `<p class="small">${esc(jobText())}. You can keep using the app or switch tabs; it carries on${window.claude ? "" : ", and picks up again if you close and reopen the page"}.</p><progress max="1" value="${p.toFixed(3)}"></progress><div class="row"><button class="btn ghost sm" data-act="all-pause">Pause</button></div>`;
     } else el.innerHTML = lastAnalysis && left && saved && saved.paused ? `<p class="small">Paused. Press Continue to pick up where it stopped.</p>` : lastAnalysis && !left ? `<p class="small">Every game is analysed. New games you fetch are added here.</p>` : "";
     const ab = $("#rv-all"); if (ab) ab.textContent = saved && saved.paused && left ? "Continue" : "Analyse";
+    const stale = lastAnalysis && !running && !UPG ? staleReviews().length : 0;
+    if (stale) el.innerHTML += `<p class="small">${stale} of your analysed games were graded with older rules, which could let a big mistake in a won position pass as "good" (for example giving away the queen while still far ahead). <button class="lnk" data-act="rv-recheck">Check them again</button></p>`;
   }
   function renderInsights() {
     const el = $("#rv-insights"); if (!el) return;
@@ -1520,21 +1541,44 @@
     });
     return out;
   }
+  // Reviews keep the engine's numbers, so when the grading rules improve every saved game is graded again
+  // (a few games at a time, so the page stays responsive). CLS_V goes up whenever classify() changes.
+  const CLS_V = 3;
+  let UPG = null;
   function upgradeReviews() {
-    let changed = false;
-    for (const g of REV.list) {
-      if (!g.ev || !g.me || (g.moments || []).every((m) => m.v === 2)) continue;
-      try {
-        const rp = RVW.replay(g.sans);
-        if (g.ev.length !== rp.moves.length) continue;
-        const rv = RVW.classify(rp, g.ev, (epd) => bookSet().has(epd)), cache = [];
-        const clk = g.clk;
-        g.moments = momentsFor(rp, g.ev, rv, g.me, (k) => cache[k] || (cache[k] = RVW.describe(rp, g.ev, rv, k, g.me)));
-        g.moments.forEach((m) => { m.clk = clk ? clk[m.k] : null; });
-        changed = true;
-      } catch (e) { /* keep the old moments */ }
-    }
-    if (changed) saveReviews();
+    if (UPG) return UPG;
+    const todo = REV.list.filter((g) => (g.ev || g.hasEv) && g.sans && g.cv !== CLS_V);
+    if (!todo.length) return Promise.resolve();
+    UPG = new Promise((done) => {
+      let i = 0;
+      const step = async () => {
+        const t0 = performance.now();
+        while (i < todo.length && performance.now() - t0 < 30) {
+          const g = todo[i++];
+          try {
+            const ev = g.ev || await IDB.get("ev:" + g.id);
+            if (!ev) { g.hasEv = false; continue; }
+            if (g.ev) { IDB.set("ev:" + g.id, g.ev); delete g.ev; g.hasEv = true; }
+            g.ev = ev;      // just for this pass
+            const rp = RVW.replay(g.sans);
+            if (g.ev.length !== rp.moves.length) { g.cv = CLS_V; delete g.ev; continue; }
+            const rv = RVW.classify(rp, g.ev, (epd) => bookSet().has(epd)), cache = [];
+            g.counts = rv.counts;
+            g.acc = { w: rv.acc.w == null ? null : Math.round(rv.acc.w * 10) / 10, b: rv.acc.b == null ? null : Math.round(rv.acc.b * 10) / 10 };
+            g.ph = phaseAcc({ rp, rv });
+            g.moments = momentsFor(rp, g.ev, rv, g.me || null, (k) => cache[k] || (cache[k] = RVW.describe(rp, g.ev, rv, k, g.me || null)));
+            g.moments.forEach((m) => { m.clk = g.clk ? g.clk[m.k] : null; });
+            g.cv = CLS_V; delete g.ev;
+          } catch (e) { g.cv = CLS_V; delete g.ev; }
+        }
+        if (i < todo.length) { setTimeout(step, 0); return; }
+        saveReviews(true); syncMistakes(); UPG = null;
+        if (route === "games" || route === "puzzles" || route === "today") render();
+        done();
+      };
+      step();
+    });
+    return UPG;
   }
 
   function puzzleDiff(p, g) {
@@ -3628,6 +3672,7 @@
     else if (a === "all-go") { if (RV) RV = null; go("games"); analyseAll(); }
     else if (a === "gm-tab") { GT = el.dataset.t; renderGames(); fitBoards(); }
     else if (a === "all-pause") pauseAll();
+    else if (a === "rv-recheck") analyseAll({ recheck: true });
     else if (a === "job-pill") { const sv = jobSaved(); if (!JOB && sv && sv.paused) { analyseAll({ resume: true }); } RV = null; go("games"); }
     else if (a === "rv-strength") { state.settings.reviewStrength = el.dataset.s; touch(); renderRvScan(); }
     else if (a === "rv-filter") { rvFilter = el.dataset.f; renderRvHub(); }
@@ -3680,7 +3725,7 @@
       if (!ms.length) { toast("Couldn't find a standard chess game in that text."); return; }
       openReview(ms[0]);
     }
-    else if (a === "rv-del") confirmBox("Delete this game review?", () => { REV.list = REV.list.filter((g) => g.id !== el.dataset.id); saveReviews(); syncMistakes(); renderRvHub(); });
+    else if (a === "rv-del") confirmBox("Delete this game review?", () => { REV.list = REV.list.filter((g) => g.id !== el.dataset.id); IDB.del && IDB.del("ev:" + el.dataset.id); saveReviews(); syncMistakes(); renderRvHub(); });
     else if (a === "export") exportBackup();
     else if (a === "reset") confirmBox("Erase all progress, streaks and imported courses?", () => { const keep = state.settings; state = DEFAULT(); state.settings = keep; touch(); rebuildCourses(); render(); toast("Progress erased"); });
   });
