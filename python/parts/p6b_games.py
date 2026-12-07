@@ -817,13 +817,13 @@ SEVERITY = {"inaccuracy": 1, "miss": 2, "mistake": 2, "blunder": 3}
 
 
 def cp_for(code, white):
-    """Score code -> centipawns for `white`'s side, mates counted as 2000."""
+    """Score code -> centipawns for `white`'s side, mates counted as 5000."""
     if code is None:
         return None
     v = code if white else -code
     if abs(code) >= MATE - 1000:
-        return 2000 if v > 0 else -2000
-    return max(-2000, min(2000, v))
+        return 5000 if v > 0 else -5000
+    return max(-5000, min(5000, v))
 
 
 def material_verdict(b0, e, me_white, mv):
@@ -839,7 +839,9 @@ def material_verdict(b0, e, me_white, mv):
     _, bb, bm = play_line(b0, e[1], 8)
     _, pb, pm = play_line(b0, e[5] or [uci(mv)], 8)
     lost = settled(bb, bm, me_white) - settled(pb, pm, me_white)
-    if cb - cpp >= 250 and lost >= 2.5:
+    wa = win_pct(e[4], me_white)
+    # only where win chances are pinned near 0% or 100% and can't show it
+    if cb - cpp >= 250 and lost >= 2.5 and (wa >= 85 or wa <= 15):
         return "blunder" if lost >= 4.5 else "mistake"
     return "miss" if lost_mate else None
 
