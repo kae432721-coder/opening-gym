@@ -2915,7 +2915,7 @@
         // your move: the hand-written courses' choice if it's here, else the main named line. A lone named example,
         // or a romantic gambit in a course that isn't about one, isn't evidence of a main line: the finishing step decides those
         const want = cur.get(side + "|" + seq.join(" "));
-        const pick = (want && opts.find((x) => x.mv === want)) || opts.sort((a, b) => b.w - a.w || b.r - a.r || a.mv.localeCompare(b.mv))[0];
+        const pick = want ? opts.find((x) => x.mv === want) || { mv: want, w: 0, gs: 0 } : opts.sort((a, b) => b.w - a.w || b.r - a.r || a.mv.localeCompare(b.mv))[0];
         if (!want && (past > 0 || !(pathKey + " ").startsWith(sk + " ")) && (pick.w === 1 || (!gambitCourse && pick.gs > 0.6))) { lines.push(seq); return; }
         walk(seq.concat(pick.mv), depth + 1, budget);
       } else {
@@ -3007,7 +3007,11 @@
         const seq = c.raw[i].split(" "), b = new E.Board(); seq.forEach((x) => b.push(b.parse(x)));
         const start = seq.length, target = Math.min(start + 6, Math.max(start + 1, 12));
         while ((seq.length < target || !mineLast(seq.length)) && seq.length < start + 8 && b.moves().length) {
-          const m = RVW.uciMove(b, await best(b)); if (!m) break;
+          // the hand-written courses' move first (yours or the reply they prepare for), then Lichess games or Stockfish
+          const mine = (seq.length % 2 === 0) === (side === "w"), cm = curated().get((mine ? side : side === "w" ? "b" : "w") + "|" + seq.join(" "));
+          let m = null; if (cm) { try { m = b.parse(cm); } catch (e) { m = null; } }
+          if (!m) m = RVW.uciMove(b, await best(b));
+          if (!m) break;
           seq.push(b.san(m)); b.push(m);
         }
         while (seq.length > 1 && !mineLast(seq.length)) seq.pop();
