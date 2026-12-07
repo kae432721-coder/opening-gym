@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening Gym</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%232d5c46%27/%3E%3Cpath d=%27M22 50h24v-5H22zm2-8h20c0-9-6-12-6-18 5 2 8 6 9 6l3-5c-4-6-10-11-18-11l-2 4-6 6-4 9 4 3 5-5c0 5-5 7-5 11z%27 fill=%27%23f3efe4%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm club coach - short, encouraging, never noisy.
+   IDEA: the roll-up tournament board and the scoresheet beside it.
+   PICTURE: the board itself, large, always the first thing you see.
+   COLOUR and TYPE: tournament green + buff squares on paper, one vermilion accent; Archivo throughout.
+   LAYOUT: board left, scoresheet panel right; stacks board-first under 860px. */
+:root{--bar:#2d5c46;color-scheme:light dark;--bg:light-dark(#f6f5f0,#111513);--panel:light-dark(#ffffff,#1a201d);--ink:light-dark(#1b211e,#e7ece8);--mute:light-dark(#5d6762,#9aa59f);--line:light-dark(#dcdcd3,#2b332f);--green:light-dark(#2d5c46,#7cc19c);--accent:#e0552d;--ok:#2f9e64;--no:#d64040;--soft:light-dark(#eef1ea,#202824)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{line-height:1.1;margin:0 0 .4em;text-wrap:balance}h2{font-size:clamp(28px,4vw,40px);font-weight:800}h3{font-size:20px;font-weight:700}h4{font-size:16px;margin-top:1em}
+a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.big{font-size:44px;font-weight:800;margin:.1em 0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body data-board="green">
+
+<style>
+.top{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px max(4vw,14px);background:var(--bar);color:#fff}
+.brand{font-weight:800;font-size:20px;letter-spacing:-.01em;color:#fff;text-decoration:none;display:flex;align-items:center;gap:8px}
+.brand i{font-style:normal;font-family:"Noto Sans Symbols 2",serif;font-size:24px}
+.nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+.nav a{color:#e6f1ea;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:600;font-size:15px}
+.nav a[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
+.nav a:focus-visible,.btn:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.stat{display:flex;align-items:center;gap:10px;font-size:14px}
+.ring{--p:0;width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p)*360deg),rgba(255,255,255,.22) 0);display:grid;place-items:center}
+.ring span{width:34px;height:34px;border-radius:50%;background:var(--bar);display:grid;place-items:center;font-size:11px;font-weight:700}
+.flame{font-weight:800;font-size:18px}
+@media(max-width:760px){.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(-1*max(4vw,14px));padding:0 max(4vw,14px)}.nav a{flex:none}.stat{margin-left:auto}}
+</style>
+<header class="top">
+  <a class="brand" href="#today"><i aria-hidden="true">&#9822;&#xFE0E;</i> Opening Gym</a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#today">Today</a><a href="#courses">Courses</a><a href="#practice">Practice</a><a href="#games">My games</a><a href="#review">Review</a><a href="#puzzles">Puzzles</a><a href="#progress">Progress</a><a href="#prefs">Preferences</a>
+  </nav>
+  <div class="stat"><div class="ring" id="ring" title="Daily goal"><span id="ring-n">0/20</span></div><div><span class="flame" id="streak">0</span> day streak</div></div>
+</header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px) 60px}
+.btn{font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:10px 18px;border-radius:10px;border:2px solid var(--green);background:var(--green);color:light-dark(#fff,#0f1512);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.ghost{background:transparent;color:var(--green)}.btn.danger{border-color:var(--no);color:var(--no)}.btn.sm{min-height:32px;padding:4px 10px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.4vw,26px);margin:0 0 18px}
+.bar{display:flex;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;flex:1;min-width:60px}.bar i{display:block;background:var(--green)}.bar i.b2{background:color-mix(in srgb,var(--green) 40%,transparent)}
+.empty{color:var(--mute)}
+.mv{font-variant-numeric:tabular-nums;line-height:1.7}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left;white-space:normal}th{color:var(--mute);font-weight:600;font-size:13px}
+td.pos{color:var(--ok);font-weight:700}td.neg{color:var(--no);font-weight:700}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+ul.plain{padding-left:1.1em}ul.plain li{margin:.35em 0}
+input[type=number],input[type=text],input[type=search],textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:44px}
+label.chk{display:flex;gap:10px;align-items:center;min-height:44px}
+label.chk input{width:22px;height:22px}
+</style>
+
+<style>
+.board{container-type:inline-size;position:relative;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;width:100%;max-width:600px;border-radius:6px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.08),0 14px 30px -18px rgba(0,0,0,.45);user-select:none;touch-action:none;outline:none}
+.board:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#efd9b5;--dk:#ad7b51}body[data-board=slate]{--lt:#e0e6ea;--dk:#7090a6}
+.sq{position:relative;display:grid;place-items:center}.sq.lt{background:var(--lt)}.sq.dk{background:var(--dk)}
+.sq.last::after{content:"";position:absolute;inset:0;background:rgba(255,206,84,.45)}
+.sq.sel::after{content:"";position:absolute;inset:0;background:rgba(224,85,45,.42)}
+.sq.hint::after{content:"";position:absolute;inset:6%;border:4px solid var(--accent);border-radius:50%}
+.sq.um{box-shadow:inset 0 0 0 100vmax rgba(235,97,80,.55)}
+.board:focus-visible .sq.kb::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 4px var(--accent);z-index:2}
+.sq.tgt::before{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(20,30,25,.28);z-index:2}
+.sq.cap::before{content:"";position:absolute;inset:4%;border-radius:50%;border:5px solid rgba(20,30,25,.28);z-index:2}
+.sq i{position:absolute;font-style:normal;font-size:max(9px,2.2cqw);font-weight:700;color:rgba(0,0,0,.45);pointer-events:none}
+.sq.dk i{color:rgba(255,255,255,.8)}.sq i.rk{left:3%;top:2%}.sq i.fl{right:4%;bottom:1%}
+.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",serif;font-size:9.6cqw;line-height:1;position:relative;z-index:1;cursor:grab;font-weight:400}
+.pc.w{color:#fbfbf8;-webkit-text-stroke:1.4px #22201c;text-shadow:0 2px 2px rgba(0,0,0,.25)}
+.pc.b{color:#1d1f1e;-webkit-text-stroke:.6px rgba(255,255,255,.35);text-shadow:0 2px 2px rgba(0,0,0,.25)}
+.dragpc{position:fixed;z-index:50;pointer-events:none;display:grid;place-items:center;font-size:40px;cursor:grabbing}
+.arrow{position:absolute;inset:0;width:100%;height:100%;color:rgba(224,85,45,.85);pointer-events:none;z-index:3}
+.board.ok{animation:okp .5s}.board.no{animation:shake .35s}
+@keyframes okp{0%{box-shadow:0 0 0 0 rgba(47,158,100,.7)}100%{box-shadow:0 0 0 14px rgba(47,158,100,0)}}
+@keyframes shake{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+.mini{max-width:420px}
+</style>
+
+<main>
+<!-- TODAY -->
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+.hero .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.hero .nums div{background:var(--soft);border-radius:12px;padding:12px}
+.hero .nums b{display:block;font-size:clamp(28px,4vw,40px);font-weight:800;line-height:1}
+.hero .nums span{font-size:13px;color:var(--mute)}
+.hero .go{font-size:18px;min-height:54px;width:100%}
+.cap{font-size:14px;color:var(--mute);margin-top:8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:26px}
+.clist{list-style:none;padding:0;margin:0}.clist li{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(60px,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.clist li.empty{display:block}.clist small{color:var(--mute);white-space:nowrap}
+.heat{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;max-width:520px}
+.heat i{aspect-ratio:1;border-radius:3px;background:var(--soft)}.heat .h1{background:color-mix(in srgb,var(--green) 35%,var(--soft))}.heat .h2{background:color-mix(in srgb,var(--green) 60%,var(--soft))}.heat .h3{background:color-mix(in srgb,var(--green) 82%,var(--soft))}.heat .h4{background:var(--green)}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-today" class="view">
+  <div class="hero">
+    <div><div id="tboard" class="board" aria-label="Preview board"></div><p class="cap" id="t-preview"></p></div>
+    <div>
+      <h2>Train your openings, a few minutes a day</h2>
+      <p id="t-msg"></p>
+      <div class="nums"><div><b id="t-due">0</b><span>to review</span></div><div><b id="t-new">0</b><span>new today</span></div><div><b id="t-streak">0</b><span>day streak</span></div></div>
+      <button class="btn go" id="t-start">Start practice</button>
+      <p class="small" id="t-goal"></p>
+      <div class="panel" style="margin-top:18px"><h3>Name that opening</h3><p id="t-quiz"></p><a class="btn ghost" href="#quiz">Play today's quiz</a></div>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="panel"><h3>Your daily courses</h3><ul class="clist" id="t-courses"></ul><p class="row"><a class="btn ghost sm" href="#courses">All courses</a></p></div>
+    <div class="panel" id="t-ootd"></div>
+    <div class="panel" id="t-pz"></div>
+    <div class="panel"><h3>Practice calendar</h3><div class="heat" id="t-heat"></div><p class="small">Each square is a day; darker means more moves practised.</p></div>
+  </div>
+</section>
+
+<!-- COURSES -->
+<style>
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 18px}
+.filters button{font:inherit;font-weight:600;min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:light-dark(#fff,#0f1512)}
+.filters input{flex:1;min-width:200px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.card.on{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.card header{display:flex;justify-content:space-between;font-size:13px;font-weight:700}
+.card h3 a{color:var(--ink);text-decoration:none}.card h3 a:hover{text-decoration:underline}
+.card p{font-size:15px;color:var(--mute)}
+.side{padding:2px 8px;border-radius:6px}.s-white{background:#f1efe8;color:#2b2b2b;border:1px solid #cfccc0}.s-black{background:#232524;color:#f3f3f3}.s-both{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.lvl{color:var(--mute)}
+.tags span{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--soft);margin:2px 4px 0 0;color:var(--ink)}
+.prog{display:flex;flex-direction:column;gap:4px;margin-top:auto}.prog small{color:var(--mute);font-size:13px}
+.card footer{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+</style>
+<section id="v-courses" class="view" hidden>
+  <h2>Courses</h2>
+  <p>Pick one course for White and one for Black, add them to your daily practice, and the trainer brings back each move just before you'd forget it.</p>
+  <div class="filters" id="c-filter"><button data-f="all">All</button><button data-f="w">White</button><button data-f="b">Black</button><button data-f="pack">Gambits and traps</button><button data-f="mine">Yours</button><input type="search" id="c-search" placeholder="Search openings, e.g. Stafford" aria-label="Search courses"></div>
+  <div class="grid" id="c-list"></div>
+</section>
+
+<!-- ONE COURSE -->
+<style>
+.crumb{font-size:14px}
+.study{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);margin-top:12px}
+.lines{list-style:none;padding:0;margin:0;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.ln{width:100%;text-align:left;font:inherit;background:var(--panel);border:0;border-bottom:1px solid var(--line);padding:10px 14px;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;min-height:44px}
+.ln small{color:var(--mute);font-size:13px}.ln.cur{background:var(--soft);box-shadow:inset 4px 0 0 var(--accent)}
+.moves{line-height:2}.moves .num{color:var(--mute);font-size:14px}
+.moves .mv{font:inherit;border:0;background:transparent;color:var(--ink);padding:2px 5px;border-radius:6px;cursor:pointer;min-height:32px}
+.moves .mv.mine{font-weight:700}.moves .mv.cur{background:var(--accent);color:#fff}
+.comment{min-height:3.2em;padding:12px 14px;background:var(--soft);border-radius:12px;margin:10px 0}
+.stepper{display:flex;gap:8px;align-items:center}
+@media(max-width:860px){.study{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-course" class="view" hidden>
+  <p id="co-missing" class="empty" hidden>Course not found. <a href="#courses">All courses</a></p>
+  <div id="co-body">
+    <div id="co-head"></div>
+    <div class="study">
+      <div>
+        <div id="cboard" class="board" aria-label="Study board"></div>
+        <div class="row stepper"><button class="btn ghost" data-act="step" data-d="-99" aria-label="Start of line">|&lt;</button><button class="btn ghost" data-act="step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="step" data-d="1" aria-label="Next move">Next &gt;</button><span class="small" id="co-step"></span></div>
+      </div>
+      <div>
+        <h3 id="co-title"></h3>
+        <div class="moves" id="co-moves"></div>
+        <p class="comment" id="co-comment"></p>
+        <div class="row"><button class="btn" data-act="drill">Drill this line</button></div>
+        <h4>Lines in this course</h4>
+        <ul class="lines" id="co-lines"></ul>
+        <p class="small">Bold moves are yours to learn. Use the arrow keys to step through.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PRACTICE -->
+<style>
+.play{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+#p-side .ctx{font-size:14px;color:var(--mute);font-weight:600}
+#p-side .who{font-size:22px;font-weight:800;margin:.2em 0}
+.tag-new{font-size:12px;font-weight:700;background:var(--accent);color:#fff;padding:2px 8px;border-radius:10px;vertical-align:middle}
+.prevc{font-size:15px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px}
+.fb{border-radius:12px;padding:12px 14px;background:var(--soft);margin:12px 0;min-height:3.4em}
+.fb.ok{background:color-mix(in srgb,var(--ok) 16%,var(--panel));}.fb.no{background:color-mix(in srgb,var(--no) 14%,var(--panel))}
+.fb .why{font-size:15px;margin-top:6px}
+.coach{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;font-size:15px}
+.coach::after{content:"AI explanation - may contain mistakes.";display:block;font-size:12px;color:var(--mute);margin-top:6px}
+@media(max-width:860px){.play{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-practice" class="view" hidden>
+  <h2 id="p-title">Practice</h2>
+  <div class="play">
+    <div id="board" class="board" tabindex="0" aria-label="Practice board: drag or click a piece, then its square. Arrow keys and Enter also work."></div>
+    <div id="p-side" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- MY GAMES -->
+<style>
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;background:var(--panel)}
+.drop.over{border-color:var(--accent);background:var(--soft)}
+.imp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.imp textarea{width:100%;min-height:120px}
+.meters label{display:grid;grid-template-columns:80px minmax(0,1fr) 36px;gap:10px;align-items:center;margin:6px 0}
+progress{width:100%;height:10px}
+@media(max-width:760px){.imp{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-games" class="view" hidden>
+  <h2>My games</h2>
+  <p>See what you really play and where you lose points, then train it. Everything is worked out here in your browser.</p>
+  <div class="panel">
+    <div class="imp">
+      <div>
+        <h3>1. Get your games</h3>
+        <ul class="plain small">
+          <li><b>Chess.com:</b> open your profile's game archive and use the download button to save a PGN file (a month at a time works fine).</li>
+          <li><b>Lichess:</b> on your profile choose "Export games" to download a PGN file.</li>
+          <li><b>Chess Scout (scoutv8.py):</b> run <code>python scoutv8.py export yourname</code> and drop the JSON file here.</li>
+        </ul>
+        <label class="small" for="gm-user">Your username (leave empty to guess from the file)</label>
+        <input type="text" id="gm-user" autocomplete="off" style="width:100%">
+      </div>
+      <div>
+        <h3>2. Drop it here</h3>
+        <div class="drop" id="gm-drop"><p>Drag PGN or JSON files here, or</p><input type="file" id="gm-file" accept=".pgn,.txt,.json" multiple aria-label="Choose game files"></div>
+        <textarea id="gm-paste" placeholder="...or paste PGN text here" aria-label="Paste PGN" style="margin-top:10px"></textarea>
+        <div class="row"><button class="btn" id="gm-go">Analyse pasted games</button></div>
+        <progress id="gm-prog" max="1" value="0" hidden></progress>
+      </div>
+    </div>
+  </div>
+  <div id="gm-out"></div>
+</section>
+
+<!-- GAME REVIEW -->
+<style>
+:root{--c-brilliant:#1b9e96;--c-great:#4f7fae;--c-best:#5f9c43;--c-excellent:#5f9c43;--c-good:#86ad6e;--c-book:#9c7b55;--c-inaccuracy:#e2b33d;--c-mistake:#e47f22;--c-miss:#df5a44;--c-blunder:#cc3333;--c-forced:#88918c}
+.c-brilliant{--cc:var(--c-brilliant)}.c-great{--cc:var(--c-great)}.c-best{--cc:var(--c-best)}.c-excellent{--cc:var(--c-excellent)}.c-good{--cc:var(--c-good)}.c-book{--cc:var(--c-book)}.c-inaccuracy{--cc:var(--c-inaccuracy)}.c-mistake{--cc:var(--c-mistake)}.c-miss{--cc:var(--c-miss)}.c-blunder{--cc:var(--c-blunder)}.c-forced{--cc:var(--c-forced)}
+.ic{display:inline-grid;place-items:center;flex:none;width:21px;height:21px;border-radius:50%;background:var(--cc);color:#fff;font:800 11px/1 Archivo,"Noto Sans Symbols 2",sans-serif;letter-spacing:-.04em;font-style:normal;vertical-align:middle}
+.ic.c-inaccuracy{color:#2b2100}
+.sq .badge{position:absolute;top:3%;right:3%;width:36%;height:36%;border-radius:50%;background:var(--cc);color:#fff;display:grid;place-items:center;font:800 max(9px,3.1cqw)/1 Archivo,"Noto Sans Symbols 2",sans-serif;z-index:4;box-shadow:0 1px 3px rgba(0,0,0,.45);letter-spacing:-.04em}
+.sq .badge.c-inaccuracy{color:#2b2100}
+.rv-hubgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;margin-top:14px}
+.glist{list-style:none;padding:0;margin:0 0 10px}.glist li{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.glist .gi{display:flex;flex-direction:column}.glist small{color:var(--mute);font-size:13px}
+.res{font-size:12px;font-weight:700;padding:2px 6px;border-radius:6px;text-align:center;background:var(--soft)}.res.r-W{background:color-mix(in srgb,var(--ok) 20%,var(--panel))}.res.r-L{background:color-mix(in srgb,var(--no) 16%,var(--panel))}
+.accb{font-weight:800;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.seg button{font:inherit;font-weight:600;min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}.seg button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:light-dark(#fff,#0f1512)}
+details>summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
+#rv-paste{width:100%;min-height:110px;margin-top:8px}
+select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.moments{list-style:none;padding:0;margin:0;max-height:520px;overflow:auto}
+.mom{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);padding:10px 4px;cursor:pointer}
+.mom:hover{background:var(--soft)}.mom small{color:var(--mute)}.mom .mt{font-size:14px;color:var(--mute)}
+#rv-filt button small{font-weight:700;margin-left:6px;color:inherit;opacity:.75}
+.lnk{font:inherit;color:var(--green);background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline}
+.rvw{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+.rv-title{font-size:clamp(22px,3vw,32px)}.rv-title .vs{font-weight:400;color:var(--mute);font-size:.7em}
+.you{font-size:12px;font-weight:700;background:var(--accent);color:#fff;padding:2px 7px;border-radius:10px;vertical-align:middle}
+.rv-boardwrap{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;max-width:640px}
+.evalbar{position:relative;background:#3d3e3a;border-radius:5px;overflow:hidden;min-height:100%;box-shadow:0 0 0 1px #3d3e3a}
+.evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f3f2ec;transition:height .35s ease}
+.evalbar.flip i{top:0;bottom:auto}
+.evalbar span{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:800;writing-mode:vertical-rl;transform:rotate(180deg);padding:4px 0}
+.evalbar span.wtop{bottom:0;color:#3d3e3a}.evalbar span.btop{top:0;color:#f3f2ec}
+.evalbar.flip span.wtop{bottom:auto;top:0}.evalbar.flip span.btop{top:auto;bottom:0}
+.accs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.acc{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--panel);display:flex;flex-direction:column}
+.acc span{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acc b{font-size:34px;font-weight:800;line-height:1.05}.acc small{color:var(--mute);font-size:12px}
+.acc.me{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.acc small.ph{margin-top:4px;color:var(--ink);font-size:12px;white-space:normal}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}.keys-h{margin-top:12px}
+.key{font:inherit;font-size:14px;display:inline-flex;gap:6px;align-items:center;min-height:36px;padding:4px 10px 4px 6px;border-radius:18px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.rv-explain{border-radius:12px;padding:12px 14px;background:var(--soft);margin:12px 0;border-left:5px solid var(--cc,var(--line))}
+.rv-explain .rv-h{display:flex;align-items:center;gap:8px;font-size:17px;margin:0 0 4px}.rv-explain .ev{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
+.rv-explain .okt{color:var(--ok);font-weight:700}.rv-explain .not{color:var(--no);font-weight:700}
+.rv-svg{display:block;width:100%;height:auto;border-radius:8px;cursor:pointer}
+.rv-svg .gb{fill:#3d3e3a}.rv-svg .gw{fill:#f3f2ec}.rv-svg .gmid{stroke:#8a8a84;stroke-width:.8;stroke-dasharray:4 4}.rv-svg .gcur{stroke:var(--accent);stroke-width:2}
+.rv-svg .gm{fill:var(--cc);stroke:#fff;stroke-width:1.2}
+.rv-moves{display:grid;grid-template-columns:3em minmax(0,1fr) minmax(0,1fr);align-items:center;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px;margin:12px 0;background:var(--panel)}
+.rv-moves .num{color:var(--mute);font-size:14px;text-align:right;padding-right:8px}
+.rmv{font:inherit;display:flex;gap:6px;align-items:center;min-height:34px;border:0;background:transparent;color:var(--ink);padding:2px 6px;border-radius:6px;cursor:pointer;text-align:left}
+.rmv:hover{background:var(--soft)}.rmv.cur{background:var(--accent);color:#fff}
+.rv-ct td,.rv-ct th{padding:4px 8px}.rv-ct td:first-child{display:flex;gap:8px;align-items:center}
+.rv-run progress{margin:6px 0}
+.gwrap{position:relative}.rv-svg .ghov{stroke:#9a9a92;stroke-width:1.2}
+.gtip,.lc-tip{position:absolute;top:-6px;transform:translateY(-100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none;white-space:nowrap;display:flex;flex-direction:column;z-index:6}
+.gtip b,.lc-tip b{font-size:15px}.gtip span,.lc-tip span{color:var(--mute)}
+.lc{position:relative;outline:none;border-radius:8px}.lc:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.lc svg{display:block}.lc-tip{transform:none}
+.lc-grid{stroke:var(--line);stroke-width:1}.lc-ax{fill:var(--mute);font-size:12px;font-family:Archivo,sans-serif}
+.lc-line{fill:none;stroke:var(--green);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.lc-dot{fill:var(--green);stroke:var(--panel);stroke-width:2}.lc-h{fill:var(--panel);stroke:var(--green);stroke-width:2}.lc-x{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
+.fc.wide li{grid-template-columns:minmax(120px,170px) minmax(0,1fr) 40px}
+@media(max-width:480px){#v-review .stepper{gap:6px}#v-review .stepper .btn{padding:8px 10px;font-size:15px}}
+@media(max-width:900px){.rvw,.rv-hubgrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-review" class="view" hidden>
+  <div id="rv-hub">
+    <h2>Game review</h2>
+    <p>Stockfish checks every move of your games right here in your browser: accuracy, best moves, blunders, the chances you missed, and your brilliant moves.</p>
+    <div class="rv-hubgrid">
+      <div class="panel"><h3>Review a game</h3>
+        <div id="rv-recent"></div>
+        <details><summary>Paste a game (PGN)</summary><textarea id="rv-paste" placeholder="[White &quot;...&quot;] ... 1. e4 e5 2. Nf3 ..." aria-label="Game PGN"></textarea><div class="row"><button class="btn" data-act="rv-paste">Review this game</button></div></details>
+      </div>
+      <div class="panel"><h3>Analysis strength</h3>
+        <div class="seg" id="rv-str" role="group" aria-label="Analysis strength"><button data-act="rv-strength" data-s="fast">Fast</button><button data-act="rv-strength" data-s="standard">Standard</button><button data-act="rv-strength" data-s="deep">Deep</button></div>
+        <p class="small">Fast is quickest but mislabels more moves (puzzles from Fast scans are double-checked before they count). Standard is the best balance. Deep is slowest and catches the most tactics.</p>
+        <h3 style="margin-top:18px">Find your past blunders</h3>
+        <p class="small">Review your latest imported games in one go and collect every blunder, miss and brilliant move.</p>
+        <div class="row"><label class="small" for="rv-n" style="align-self:center">Games</label><select id="rv-n"><option>5</option><option selected>10</option><option>25</option><option>50</option></select><button class="btn" data-act="rv-scan">Scan my games</button></div>
+        <div id="rv-scanst"></div>
+      </div>
+    </div>
+    <div class="kpi" id="rv-kpi"></div>
+    <div class="cols" style="margin-top:0">
+      <div class="panel"><h3>Your key moments</h3>
+        <div class="filters" id="rv-filt"><button data-act="rv-filter" data-f="blunder">Blunders<small></small></button><button data-act="rv-filter" data-f="mistake">Mistakes<small></small></button><button data-act="rv-filter" data-f="miss">Misses<small></small></button><button data-act="rv-filter" data-f="great">Great<small></small></button><button data-act="rv-filter" data-f="brilliant">Brilliant<small></small></button></div>
+        <ul class="moments" id="rv-moments"></ul></div>
+      <div>
+        <div class="panel"><h3>Where you go wrong</h3><div id="rv-phase"></div></div>
+        <div class="panel"><h3>Puzzles from your mistakes</h3><p id="rv-mist" class="small"></p><button class="btn" id="rv-practise" data-act="rv-practise" hidden>Open puzzles</button></div>
+      </div>
+    </div>
+    <div class="panel" id="rv-trendbox" hidden><h3>Your accuracy over time</h3><p class="small">One point per reviewed game, oldest on the left. Hover or use the arrow keys for each game.</p><div id="rv-trend" class="lcw"></div><p class="small" id="rv-trend-n"></p><details><summary class="small">Show as a table</summary><div class="scroll" id="rv-trend-t"></div></details></div>
+    <div class="panel"><h3>Reviewed games</h3><div id="rv-list"></div></div>
+  </div>
+  <div id="rv-game" hidden>
+    <div id="rv-head"></div>
+    <div class="rvw">
+      <div>
+        <div class="rv-boardwrap"><div class="evalbar" id="rv-bar" hidden><i></i><span></span></div><div id="rboard" class="board" tabindex="0" aria-label="Review board"></div></div>
+        <div class="row stepper"><button class="btn ghost" data-act="rv-step" data-d="-9999" aria-label="Start of game">|&lt;</button><button class="btn ghost" data-act="rv-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="rv-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="rv-step" data-d="9999" aria-label="End of game">&gt;|</button><button class="btn ghost" data-act="rv-flip">Flip</button></div>
+      </div>
+      <div>
+        <div id="rv-status" aria-live="polite"></div>
+        <div id="rv-acc"></div>
+        <div id="rv-explain" class="rv-explain" aria-live="polite"></div>
+        <div id="rv-graph"></div>
+        <div id="rv-moves" class="rv-moves"></div>
+        <div id="rv-counts"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PUZZLES -->
+<style>
+.pz-top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;margin-top:14px;align-items:start}
+.pz-rating .big{font-size:52px;line-height:1}
+.pz-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pzm{display:flex;flex-direction:column;gap:6px}.pzm .btn{margin-top:auto;align-self:flex-start}.pzn b{font-size:24px}
+.meter{display:flex;flex-direction:column;gap:4px;margin:6px 0}.meter small{color:var(--mute);font-size:13px}
+.themes{list-style:none;padding:0;margin:0}.themes li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(120px,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.themes li p{margin:2px 0 0}.themes small{color:var(--mute)}
+.fame-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
+.fame{margin:0;background:var(--soft);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.fame-b{border:0;padding:0;background:none;cursor:pointer;display:block;width:100%;border-radius:6px}
+.fame figcaption{display:flex;flex-direction:column;gap:4px;font-size:15px}.fame figcaption small{color:var(--mute)}.fame .row{margin:4px 0 0}
+.mini-b{max-width:none;box-shadow:none;pointer-events:none}.mini-b .pc{cursor:default}.mini-b .pc.w{-webkit-text-stroke:.7px #22201c}.mini-b .pc.b{-webkit-text-stroke:0}
+.dl{font-weight:800;padding:1px 7px;border-radius:8px}.dl.up{background:color-mix(in srgb,var(--ok) 20%,var(--panel));color:var(--ok)}.dl.dn{background:color-mix(in srgb,var(--no) 16%,var(--panel));color:var(--no)}
+@media(pointer:coarse){.rc-tip{display:none}}
+#pz-side .ctx{font-size:14px;color:var(--mute);font-weight:600}#pz-side .who{font-size:22px;font-weight:800;margin:.2em 0}
+@media(max-width:900px){.pz-top,.pz-modes{grid-template-columns:minmax(0,1fr)}.themes li{grid-template-columns:minmax(0,1fr) auto}.themes li .meter{grid-column:1/-1;grid-row:2}}
+</style>
+<section id="v-puzzles" class="view" hidden>
+  <div id="pz-hub">
+    <h2>Puzzles from your games</h2>
+    <p>Every blunder you made becomes a blunder check, every win you missed becomes a puzzle, and your best moves go in the hall of fame. Miss one and it comes back sooner; get it right and it waits longer.</p>
+    <div id="pz-empty" class="panel" hidden><h3>No puzzles yet</h3><p>Review some games where you're one of the players. Their blunders, misses and brilliant moves turn into puzzles here.</p><div class="row"><a class="btn" href="#review">Review my games</a><button class="btn ghost" data-act="rv-scan-go">Scan my latest 10 games</button></div></div>
+    <div id="pz-body">
+      <div class="pz-top">
+        <div class="panel pz-rating"><p class="small">Puzzle rating</p><p class="big" id="pz-r">-</p><p class="small" id="pz-rnote"></p><div id="pz-chart" class="lcw"></div><details id="pz-tablebox" hidden><summary class="small">Show as a table</summary><div class="scroll" id="pz-table"></div></details></div>
+        <div class="panel"><h3>Today's set</h3><p id="pz-today"></p><button class="btn go" data-act="pz-daily">Start puzzles</button><p class="small" style="margin-top:10px">Puzzles are rated: solve one first try without a hint and your rating goes up, miss it and it goes down. Each puzzle counts once a day.</p></div>
+      </div>
+      <div class="pz-modes" id="pz-modes" style="margin-top:18px"></div>
+      <div class="panel"><h3>Where you typically go wrong</h3><p class="small">Your blunders and misses grouped by what went wrong. The bar shows how often you solve that kind first try; train the weakest ones.</p><ul class="themes" id="pz-themes"></ul></div>
+      <div class="panel"><h3>Hall of fame</h3><p class="small">Your brilliant and great moves. Guess each one again, then watch how the game went on.</p><div class="row"><button class="btn ghost" id="pz-fame-all" data-act="pz-fame-all">Guess them all</button></div><div class="fame-grid" id="pz-fame"></div></div>
+    </div>
+  </div>
+  <div id="pz-play" hidden>
+    <p class="crumb"><a href="#puzzles" data-act="pz-hub">All puzzles</a></p>
+    <h2 id="pz-title">Puzzles</h2>
+    <div class="play">
+      <div id="pboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Right-click to mark squares."></div>
+      <div id="pz-side" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- PROGRESS -->
+<style>
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 20px}
+.kpi div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.kpi b{display:block;font-size:clamp(26px,3.6vw,38px);font-weight:800;line-height:1.05}.kpi span{font-size:13px;color:var(--mute)}
+.bars{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:3px;height:150px;align-items:end}
+.bars span{height:100%;display:flex;align-items:flex-end}.bars span>i{display:flex;align-items:flex-end;width:100%;background:color-mix(in srgb,var(--green) 35%,var(--soft));border-radius:3px 3px 0 0;min-height:2px}
+.bars i.ok{background:var(--green);border-radius:3px 3px 0 0;width:100%;display:block}
+.fc{list-style:none;padding:0;margin:0}.fc li{display:grid;grid-template-columns:90px minmax(0,1fr) 40px;gap:10px;align-items:center;padding:5px 0}.fc b{text-align:right}
+@media(max-width:700px){.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section id="v-progress" class="view" hidden>
+  <h2>Progress</h2>
+  <div class="kpi" id="g-kpi"></div>
+  <div class="cols" style="margin-top:0">
+    <div class="panel"><h3>Last 30 days</h3><div class="bars" id="g-bars" role="img" aria-label="Moves practised per day"></div><p class="small" id="g-bars-cap"></p></div>
+    <div class="panel"><h3>Coming up</h3><ul class="fc" id="g-fc"></ul><p class="small">Reviews due each day if you keep up.</p></div>
+  </div>
+  <div class="cols">
+    <div class="panel"><h3>Courses</h3><ul class="clist" id="g-courses"></ul><p class="small" id="g-total"></p></div>
+    <div class="panel"><h3>Your toughest moves</h3><ul class="plain" id="g-tough"></ul><button class="btn ghost" id="g-tough-btn" data-act="tough">Practise these now</button></div>
+  </div>
+</section>
+
+<!-- PREFERENCES -->
+<style>
+.prefs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.prefs label.num{display:grid;gap:4px;margin:8px 0}
+#s-theme{display:flex;gap:8px;flex-wrap:wrap}
+#s-theme button{font:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:flex;gap:8px;align-items:center}
+#s-theme button[aria-pressed=true]{border-color:var(--accent)}
+#s-theme button i{display:inline-block;width:18px;height:18px;border-radius:4px}
+#s-backup{width:100%;min-height:90px;margin-top:10px}
+</style>
+<section id="v-prefs" class="view" hidden>
+  <h2>Preferences</h2>
+  <div class="prefs">
+    <div class="panel"><h3>Daily practice</h3>
+      <label class="num">Daily goal (moves)<input type="number" id="s-goal" min="5" max="200" step="5"></label>
+      <label class="num">New moves per day<input type="number" id="s-new" min="0" max="50"></label>
+      <label class="chk"><input type="checkbox" id="s-auto"> Go to the next move automatically after a correct answer</label>
+    </div>
+    <div class="panel"><h3>Board</h3>
+      <label class="chk"><input type="checkbox" id="s-coords"> Show coordinates</label>
+      <label class="chk"><input type="checkbox" id="s-sound"> Move sounds</label>
+      <div id="s-theme"><button data-act="theme" data-t="green"><i style="background:#5f8f6f"></i>Tournament</button><button data-act="theme" data-t="walnut"><i style="background:#ad7b51"></i>Walnut</button><button data-act="theme" data-t="slate"><i style="background:#7090a6"></i>Slate</button></div>
+    </div>
+    <div class="panel"><h3>Your data</h3>
+      <p id="s-store" class="small"></p>
+      <div class="row"><button class="btn ghost" data-act="export">Back up progress</button><label class="btn ghost" for="s-import">Restore backup</label><input type="file" id="s-import" accept=".json" hidden></div>
+      <textarea id="s-backup" hidden readonly aria-label="Backup text"></textarea>
+      <div class="row"><button class="btn ghost danger" data-act="reset">Erase all progress</button></div>
+    </div>
+    <div class="panel"><h3>How it works</h3>
+      <p class="small">Each move you learn becomes a card. Answer it right and it comes back after 1 day, then 3, then longer and longer gaps (the SM-2 spaced-repetition method). Miss it and it comes back the same day. A move counts as learned once you remember it for 3+ weeks.</p>
+      <p class="small">Lines are mainstream theory written for club players; gambit and trap lines say how sound they really are.</p>
+    </div>
+  </div>
+</section>
+
+<!-- QUIZ -->
+<style>
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.opt.right{background:var(--ok);border-color:var(--ok);color:#fff}.opt.wrong{border-color:var(--no);color:var(--no)}
+@media(max-width:480px){.opts{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-quiz" class="view" hidden>
+  <h2>Name that opening</h2>
+  <div class="play"><div id="qboard" class="board" aria-label="Quiz board"></div><div id="q-area"></div></div>
+</section>
+</main>
+
+<style>
+footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:var(--mute);font-size:13px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;z-index:60;max-width:min(92vw,520px);box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:70;padding:16px}
+.modal>div{background:var(--panel);border-radius:14px;padding:22px;max-width:420px;width:100%}
+#promo{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;z-index:70;display:flex;gap:6px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#promo[hidden]{display:none}
+#promo button{font-size:40px;width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--lt);cursor:pointer}
+</style>
+<footer class="foot"><span id="sync">Saved in this browser</span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>).</span></footer>
+<div id="toast" role="status" hidden></div>
+<div id="promo" hidden></div>
+<div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
+
+<script src="engine.js"></script>
+<script src="names.js"></script>
+<script src="courses.js"></script>
+<script src="review.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

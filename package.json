@@ -1,0 +1,12 @@
+{
+  "name": "opening-gym",
+  "private": true,
+  "description": "Opening trainer, game review and puzzles from your own games. Web app plus a Python companion (Chess Scout).",
+  "scripts": {
+    "serve": "python3 -m http.server 8000 --directory web",
+    "test": "node tests/web/courses.test.js && node tests/web/review.test.js"
+  },
+  "devDependencies": {
+    "stockfish": "10.0.2"
+  }
+}

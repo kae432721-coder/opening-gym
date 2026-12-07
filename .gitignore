@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+# personal data: never commit tokens or exported games
+token.txt
+*.token
+.chess_scout/
+*.pgn
