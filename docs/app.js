@@ -2851,47 +2851,102 @@
     return [...byName.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, max || 8);
   }
   const parityOf = (sans) => (sans.length % 2 === 1 ? "w" : "b");
+  // which side a named opening is "for": a Defence is Black's, a named Gambit or Attack belongs to whoever plays its last move,
+  // anything else to the side that makes the opening's last move
+  function sideOf(name, sans) {
+    const parts = String(name || "").split(/[:,]\s*/), last = parts[parts.length - 1], fam = parts[0];
+    if (/Gambit (Accepted|Declined)/.test(name) || (parts.length > 1 && /\b(Gambit|Attack)\b/.test(last))) return parityOf(sans);
+    if (/Defen[cs]e|Countergambit/.test(last) || /Defen[cs]e|Countergambit/.test(fam)) return "b";
+    return parityOf(sans);
+  }
+  const dbIdFor = (hit, side) => "db-" + side + hash(hit.typed ? hit.key : "n:" + normName(hit.name));
+  // moves the hand-written courses play, so database courses follow the same mainstream choices where they overlap
+  let CURATED = null;
+  function curated() {
+    if (CURATED) return CURATED;
+    CURATED = new Map();
+    COURSES.filter((cc) => !cc.course.custom).forEach((cc) => cc.lines.forEach((L) => L.moves.forEach((m, i) => {
+      if ((i % 2 === 0) !== (L.side === "w")) return;
+      const k = L.side + "|" + L.moves.slice(0, i).map((x) => x.san).join(" ");
+      if (!CURATED.has(k)) CURATED.set(k, m.san);
+    })));
+    return CURATED;
+  }
   // Build a repertoire from the database: one move for you in every position, the main replies for the opponent.
+  // o.pool: the named lines to use (default: every line that continues `root`)
   function buildDbCourse(root, o) {
     o = o || {};
     if (!ODB.list) return null;
-    const side = o.side || parityOf(root), rk = root.join(" ");
-    const kids = ODB.list.filter((x) => x.sans.length > root.length && x.key.startsWith(rk + " "));
+    const rk = root.join(" ");
+    const pool = o.pool || ODB.list.filter((x) => x.key === rk || x.key.startsWith(rk + " "));
+    const head = odbNameOf(root), fam = o.name || (head ? head.name : "Opening");
+    const natural = sideOf(fam, root), side = o.side || natural;
+    const maxLen = Math.max(root.length + 14, 16), gambitCourse = /Gambit/.test(fam);
     // tree of named continuations; weight = how many named lines go through a move (a fair proxy for how main it is)
     const tree = new Map();
-    for (const x of kids) for (let k = root.length; k < Math.min(x.sans.length, root.length + 22); k++) {
+    for (const x of pool) for (let k = root.length; k < Math.min(x.sans.length, maxLen); k++) {
       const key = x.sans.slice(0, k).join(" "), mv = x.sans[k];
       if (!tree.has(key)) tree.set(key, new Map());
-      const m = tree.get(key); m.set(mv, (m.get(mv) || 0) + 1);
+      const m = tree.get(key), e = m.get(mv) || { w: 0, g: 0 };
+      e.w++; if (/Gambit/.test(x.name)) e.g++; m.set(mv, e);
     }
-    const lines = [];
+    const cur = curated(), lines = [];
     const walk = (seq, depth) => {
+      if (lines.length >= 20) return;
       const nx = tree.get(seq.join(" "));
-      if (!nx || !nx.size || lines.length >= 24) { lines.push(seq); return; }
-      const opts = [...nx.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-      const mine = (seq.length % 2 === 0) === (side === "w");
-      if (mine) walk(seq.concat(opts[0][0]), depth + 1);
-      else opts.slice(0, depth < 2 ? 5 : depth < 5 ? 3 : 2).forEach(([mv]) => walk(seq.concat(mv), depth + 1));
+      if (!nx || !nx.size || seq.length >= maxLen) { lines.push(seq); return; }
+      const opts = [...nx.entries()].map(([mv, e]) => ({ mv, w: e.w, s: e.w * (!gambitCourse && e.g / e.w > 0.6 ? 0.5 : 1) }));
+      if ((seq.length % 2 === 0) === (side === "w")) {
+        // your move: the hand-written courses' choice if it's here, else the main named line (romantic gambits count half)
+        const want = cur.get(side + "|" + seq.join(" "));
+        const pick = (want && opts.find((x) => x.mv === want)) || opts.sort((a, b) => b.s - a.s || a.mv.localeCompare(b.mv))[0];
+        walk(seq.concat(pick.mv), depth + 1);
+      } else {
+        // their move: the main replies, fewer the deeper you go
+        opts.sort((a, b) => b.w - a.w || a.mv.localeCompare(b.mv));
+        const K = depth < 2 ? 4 : depth < 5 ? 3 : 2;
+        opts.filter((x, i) => i === 0 || (i < K && (depth < 2 || x.w >= 2))).forEach((x) => walk(seq.concat(x.mv), depth + 1));
+      }
     };
     walk(root.slice(), 0);
     // a line that stops on the opponent's move ends with your answer missing: trim it back to your last move
     const out = [];
     for (let seq of lines) {
-      while (seq.length > root.length && (seq.length % 2 === 1) !== (side === "w")) seq = seq.slice(0, -1);
-      if (seq.length < 1 || out.some((s) => s.join(" ") === seq.join(" "))) continue;
+      while (seq.length > 1 && (seq.length % 2 === 1) !== (side === "w")) seq = seq.slice(0, -1);
+      if (!seq.length || out.some((x) => x.join(" ") === seq.join(" ") || x.join(" ").startsWith(seq.join(" ") + " "))) continue;
       out.push(seq);
     }
+    for (let i = out.length - 1; i >= 0; i--) { const k = out[i].join(" ") + " "; if (out.some((x, j) => j !== i && x.join(" ").startsWith(k))) out.splice(i, 1); }
     if (!out.length) out.push(root.slice());
-    const head = odbNameOf(root), fam = head ? head.name : "Opening";
-    const name = o.name || (fam + (side !== parityOf(root) ? ` (as ${side === "w" ? "White" : "Black"})` : ""));
-    const short = (nm) => { const t = nm.startsWith(fam) ? nm.slice(fam.length).replace(/^[:,]\s*/, "") : nm; return t || "Main line"; };
-    const mineN = new Set(); out.forEach((s) => s.forEach((_, i) => { if ((i % 2 === 0) === (side === "w")) mineN.add(s.slice(0, i).join(" ")); }));
+    const name = fam + (side !== natural ? ` (as ${side === "w" ? "White" : "Black"})` : "");
+    const f0 = fam.split(":")[0];
+    const short = (nm) => {
+      if (!nm || nm === fam) return "Main line";
+      if (nm.startsWith(fam)) return nm.slice(fam.length).replace(/^[\s:,]+/, "") || "Main line";
+      if (nm.startsWith(f0 + ":")) return nm.slice(f0.length + 1).trim();
+      return nm;
+    };
+    const seen = new Map();
+    const named = out.map((sq) => {
+      const hit = odbNameOf(sq); let nm = short(hit ? hit.name : "");
+      const n = (seen.get(nm) || 0) + 1; seen.set(nm, n);
+      return { sq, nm };
+    }).map(({ sq, nm }) => ({ sq, nm: seen.get(nm) > 1 ? `${nm} (${E.numbered(sq.slice(-2), sq.length - 2)})` : nm }));
+    const mineN = new Set(); out.forEach((sq) => sq.forEach((_, i) => { if ((i % 2 === 0) === (side === "w")) mineN.add(sq.slice(0, i).join(" ")); }));
     return {
-      id: "db-" + side + hash(rk), custom: true, db: true, rec: !!o.rec, name, side, kind: "repertoire", level: "Lichess database",
+      id: "db-" + side + hash(o.pool ? "n:" + normName(fam) : rk), custom: true, db: true, rec: !!o.rec, name, side, kind: "repertoire", level: "Lichess database",
       tags: [head && head.eco ? head.eco : "", "database"].filter(Boolean).concat(o.tags || []),
       blurb: o.blurb || `Built from the Lichess opening database: ${out.length} line${out.length === 1 ? "" : "s"} of named theory with one move for you in every position (${mineN.size} to learn) and the opponent's main replies.`,
-      lines: out.map((s) => { const nm = odbNameOf(s); return { name: short(nm ? nm.name : fam), side, pgn: E.numbered(s) }; }),
+      lines: named.map((x) => ({ name: x.nm, side, pgn: E.numbered(x.sq) })),
     };
+  }
+  // every named line whose name contains this one, played from the moves they all share
+  function poolFor(name) {
+    const n = normName(name), pool = ODB.list.filter((x) => x.n === n || x.n.startsWith(n + " ") || x.n.includes(" " + n + " ") || x.n.endsWith(" " + n));
+    if (!pool.length) return null;
+    let root = pool[0].sans;
+    for (const x of pool) { let i = 0; while (i < root.length && i < x.sans.length && root[i] === x.sans[i]) i++; root = root.slice(0, i); }
+    return { pool, root };
   }
   function saveCustom(c, enable) {
     if (!c) return null;
@@ -2908,9 +2963,9 @@
     const built = COURSES.find((cc) => !cc.course.custom && cc.course.side === color && (normName(cc.course.name).includes(n) || n.includes(normName(cc.course.name))));
     if (built) return built.course;
     if (!ODB.list) return null;
-    const hits = ODB.list.filter((x) => x.n === n).sort((a, b) => a.sans.length - b.sans.length);
-    const root = hits[0] || ODB.list.filter((x) => x.n.startsWith(n + " ")).sort((a, b) => a.sans.length - b.sans.length)[0];
-    return root ? buildDbCourse(root.sans, Object.assign({ side: color, rec: true }, o)) : null;
+    const pf = poolFor(fam); if (!pf) return null;
+    const exact = ODB.list.find((x) => x.n === n);
+    return buildDbCourse(pf.root, Object.assign({ side: color, rec: true, pool: pf.pool, name: exact ? exact.name : fam }, o));
   }
   function courseForLine(sans, color, o) {
     // a ready-made course counts only if it's mostly about this line (an Italian course isn't "the 1.e4 course")
@@ -2922,7 +2977,8 @@
   }
   function buildFromSearch(hit, side) {
     if (!hit) return;
-    const c = buildDbCourse(hit.sans, { side: side || parityOf(hit.sans), name: hit.typed ? null : (hit.name + (side && side !== parityOf(hit.sans) ? ` (as ${side === "w" ? "White" : "Black"})` : "")) });
+    const pf = hit.typed ? null : poolFor(hit.name);
+    const c = pf ? buildDbCourse(pf.root, { side: side || sideOf(hit.name, hit.sans), pool: pf.pool, name: hit.name }) : buildDbCourse(hit.sans, { side: side || parityOf(hit.sans) });
     if (!c) { toast("The opening database isn't loaded yet."); return; }
     saveCustom(c); touch(); rebuildCourses();
     cSearch = ""; const inp = $("#c-search"); if (inp) inp.value = "";
@@ -3162,7 +3218,7 @@
     const built = COURSES.filter((cc) => { const c = cc.course; const t = normName(c.name + " " + c.blurb + " " + c.tags.join(" ") + " " + c.lines.map((l) => l.name).join(" ")); return words.every((w) => t.includes(w)); }).slice(0, 6);
     SEARCH_HITS = ODB.list ? odbSearch(q, 8) : [];
     const rowDb = (h, i) => {
-      const side = parityOf(h.sans), id = "db-" + side + hash(h.key), have = byId.get(id), other = side === "w" ? "b" : "w";
+      const side = h.typed ? parityOf(h.sans) : sideOf(h.name, h.sans), id = dbIdFor(h, side), have = byId.get(id), other = side === "w" ? "b" : "w";
       return `<li><div><b>${esc(h.name)}</b>${h.eco ? ` <small style="display:inline">${esc(h.eco)}</small>` : ""}<small>${esc(E.numbered(h.sans.slice(0, 12)))}${h.sans.length > 12 ? " ..." : ""}</small></div>
         <div class="row" style="margin:0;justify-content:flex-end">${have ? `<a class="btn ghost sm" href="#course-${esc(id)}">Open course</a>` : `<button class="btn ${i === 0 && !built.length ? "" : "ghost "}sm" data-act="db-build" data-i="${i}">Build for ${side === "w" ? "White" : "Black"}</button>`}<button class="lnk small" data-act="db-build" data-i="${i}" data-s="${other}">or ${other === "w" ? "White" : "Black"}: play against it</button></div></li>`;
     };
@@ -3596,7 +3652,7 @@
       const exact = COURSES.find((cc) => normName(cc.course.name) === n || normName(cc.course.name).startsWith(n + " "));
       if (exact) { go("course-" + exact.course.id); return; }
       await loadOdb(); renderSearch();
-      if (SEARCH_HITS.length) { const h = SEARCH_HITS[0], id = "db-" + parityOf(h.sans) + hash(h.key); if (byId.get(id)) go("course-" + id); else buildFromSearch(h); }
+      if (SEARCH_HITS.length) { const h = SEARCH_HITS[0], id = dbIdFor(h, h.typed ? parityOf(h.sans) : sideOf(h.name, h.sans)); if (byId.get(id)) go("course-" + id); else buildFromSearch(h); }
       else toast("No opening by that name. Try fewer words or type the moves.");
     });
     $("#s-eng").addEventListener("change", (e) => { const t = e.target; if (!t.dataset.engCtx) return; engSet(t.dataset.engCtx, t.dataset.engK, t.checked); });
