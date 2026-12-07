@@ -2891,24 +2891,29 @@
       e.w++; if (/Gambit/.test(x.name)) e.g++; m.set(mv, e);
     }
     const cur = curated(), lines = [];
-    const walk = (seq, depth) => {
-      if (lines.length >= 20) return;
+    const walk = (seq, depth, budget) => {
       const nx = tree.get(seq.join(" "));
       if (!nx || !nx.size || seq.length >= maxLen) { lines.push(seq); return; }
       const opts = [...nx.entries()].map(([mv, e]) => ({ mv, w: e.w, s: e.w * (!gambitCourse && e.g / e.w > 0.6 ? 0.5 : 1) }));
       if ((seq.length % 2 === 0) === (side === "w")) {
-        // your move: the hand-written courses' choice if it's here, else the main named line (romantic gambits count half)
+        // your move: the hand-written courses' choice if it's here, else the main named line (romantic gambits count half);
+        // a lone named example past the start isn't evidence of a main line, so the finishing step decides those
         const want = cur.get(side + "|" + seq.join(" "));
         const pick = (want && opts.find((x) => x.mv === want)) || opts.sort((a, b) => b.s - a.s || a.mv.localeCompare(b.mv))[0];
-        walk(seq.concat(pick.mv), depth + 1);
+        if (!want && depth > 1 && pick.w === 1) { lines.push(seq); return; }
+        walk(seq.concat(pick.mv), depth + 1, budget);
       } else {
-        // their move: the main replies, fewer the deeper you go
+        // their move: the main replies, fewer the deeper you go, sharing out a budget of lines
         opts.sort((a, b) => b.w - a.w || a.mv.localeCompare(b.mv));
-        const K = depth < 2 ? 4 : depth < 5 ? 3 : 2;
-        opts.filter((x, i) => i === 0 || (i < K && (depth < 2 || x.w >= 2))).forEach((x) => walk(seq.concat(x.mv), depth + 1));
+        const ch = opts.slice(0, Math.max(1, Math.min(budget, depth < 2 ? 5 : depth < 5 ? 3 : 2)));
+        const tot = ch.reduce((t, x) => t + x.w, 0); let left = budget;
+        ch.forEach((x, i) => { const bb = i === ch.length - 1 ? left : Math.max(1, Math.round(budget * x.w / tot)); left = Math.max(0, left - bb); walk(seq.concat(x.mv), depth + 1, Math.max(1, bb)); });
       }
     };
-    walk(root.slice(), 0);
+    walk(root.slice(), 0, 14);
+    const raw = [];
+    for (const sq of lines) if (!raw.some((x) => x.join(" ") === sq.join(" "))) raw.push(sq);
+    for (let i = raw.length - 1; i >= 0; i--) { const k = raw[i].join(" ") + " "; if (raw.some((x, j) => j !== i && x.join(" ").startsWith(k))) raw.splice(i, 1); }
     // a line that stops on the opponent's move ends with your answer missing: trim it back to your last move
     const out = [];
     for (let seq of lines) {
@@ -2919,27 +2924,91 @@
     for (let i = out.length - 1; i >= 0; i--) { const k = out[i].join(" ") + " "; if (out.some((x, j) => j !== i && x.join(" ").startsWith(k))) out.splice(i, 1); }
     if (!out.length) out.push(root.slice());
     const name = fam + (side !== natural ? ` (as ${side === "w" ? "White" : "Black"})` : "");
-    const f0 = fam.split(":")[0];
+    const c = {
+      id: "db-" + side + hash(o.pool ? "n:" + normName(fam) : rk), custom: true, db: true, rec: !!o.rec, name, side, kind: "repertoire", level: "Lichess database",
+      tags: [head && head.eco ? head.eco : "", "database"].filter(Boolean).concat(o.tags || []), fam, raw: raw.map((x) => x.join(" ")),
+    };
+    dbLines(c, out, false);
+    if (o.blurb) c.blurb = o.blurb;
+    return c;
+  }
+  // name each line after the deepest named position it reaches, and say where the moves came from
+  function dbLines(c, seqs, done, how) {
+    const fam = c.fam || c.name, f0 = fam.split(":")[0], side = c.side;
     const short = (nm) => {
       if (!nm || nm === fam) return "Main line";
       if (nm.startsWith(fam)) return nm.slice(fam.length).replace(/^[\s:,]+/, "") || "Main line";
       if (nm.startsWith(f0 + ":")) return nm.slice(f0.length + 1).trim();
       return nm;
     };
-    const seen = new Map();
-    const named = out.map((sq) => {
-      const hit = odbNameOf(sq); let nm = short(hit ? hit.name : "");
-      const n = (seen.get(nm) || 0) + 1; seen.set(nm, n);
-      return { sq, nm };
-    }).map(({ sq, nm }) => ({ sq, nm: seen.get(nm) > 1 ? `${nm} (${E.numbered(sq.slice(-2), sq.length - 2)})` : nm }));
-    const mineN = new Set(); out.forEach((sq) => sq.forEach((_, i) => { if ((i % 2 === 0) === (side === "w")) mineN.add(sq.slice(0, i).join(" ")); }));
-    return {
-      id: "db-" + side + hash(o.pool ? "n:" + normName(fam) : rk), custom: true, db: true, rec: !!o.rec, name, side, kind: "repertoire", level: "Lichess database",
-      tags: [head && head.eco ? head.eco : "", "database"].filter(Boolean).concat(o.tags || []),
-      blurb: o.blurb || `Built from the Lichess opening database: ${out.length} line${out.length === 1 ? "" : "s"} of named theory with one move for you in every position (${mineN.size} to learn) and the opponent's main replies.`,
-      lines: named.map((x) => ({ name: x.nm, side, pgn: E.numbered(x.sq) })),
-    };
+    const named = seqs.map((sq) => { const hit = odbNameOf(sq); return { sq, nm: short(hit ? hit.name : "") }; });
+    const cnt = new Map(); named.forEach((x) => cnt.set(x.nm, (cnt.get(x.nm) || 0) + 1));
+    named.forEach((x) => { if (cnt.get(x.nm) > 1) x.nm = `${x.nm} (${E.numbered(x.sq.slice(-2), x.sq.length - 2)})`; });
+    const mineN = new Set(); seqs.forEach((sq) => sq.forEach((_, i) => { if ((i % 2 === 0) === (side === "w")) mineN.add(sq.slice(0, i).join(" ")); }));
+    c.lines = named.map((x) => ({ name: x.nm, side, pgn: E.numbered(x.sq) }));
+    c.blurb = `Built from the Lichess opening database: ${seqs.length} line${seqs.length === 1 ? "" : "s"} with one move for you in every position (${mineN.size} to learn) and the opponent's main replies. ` +
+      (done ? `Named theory, continued with ${how || "Stockfish's choices"} so every line ends on your move.` : "Your answers past the named theory are being filled in.");
   }
+
+  /* ------------------------------------------------------------ finishing database courses */
+  // Named lines stop where the name is defined, often before your answer. Each line is continued for a few moves:
+  // with the move most played on Lichess at club level when Lichess is connected, otherwise with Stockfish's choice.
+  let FIN = null, FINQ = Promise.resolve();
+  const FIN_ST = {};
+  function finEngine() { if (!FIN) FIN = new RVW.Engine(makeWorker()); return FIN; }
+  async function popularMove(b) {
+    const p = new URLSearchParams({ variant: "standard", fen: b.fen(), moves: "4", topGames: "0", recentGames: "0", speeds: "blitz,rapid,classical", ratings: "1600,1800,2000,2200,2500" });
+    const url = "https://explorer.lichess.ovh/lichess?" + p.toString(), key = "lxm:" + url;
+    let d = await IDB.get(key);
+    if (!d || Date.now() - d.at > 30 * 86400000) {
+      const r = await fetch(url, { headers: { Authorization: "Bearer " + liToken(), Accept: "application/json" } });
+      if (!r.ok) throw new Error("explorer " + r.status);
+      const j = await r.json(); d = { at: Date.now(), moves: (j.moves || []).map((m) => [m.uci, (m.white || 0) + (m.draws || 0) + (m.black || 0)]) };
+      IDB.set(key, d);
+    }
+    const top = d.moves.slice().sort((x, y) => y[1] - x[1])[0];
+    return top && top[1] >= 200 ? top[0] : null;
+  }
+  function finishCourse(id) { FINQ = FINQ.then(() => runFinish(id)).catch(() => {}); return FINQ; }
+  async function runFinish(id) {
+    const c = (state.custom || []).find((x) => x.id === id); if (!c || !c.raw) return;
+    const side = c.side, memo = new Map(), mineLast = (n) => (n % 2 === 1) === (side === "w");
+    let useLi = !!liToken(), usedLi = 0, usedSf = 0;
+    const best = async (b) => {
+      const f = b.fen(); if (memo.has(f)) return memo.get(f);
+      let u = null;
+      if (useLi) { try { u = await popularMove(b); if (u) usedLi++; } catch (e) { useLi = false; } }
+      if (!u) { const r = await finEngine().analyse(f, { depth: 12, movetime: 500, multipv: 1 }); u = r && r.best; if (u) usedSf++; }
+      memo.set(f, u); return u;
+    };
+    FIN_ST[id] = 0; paintFin(id);
+    const out = [];
+    try {
+      for (let i = 0; i < c.raw.length; i++) {
+        const seq = c.raw[i].split(" "), b = new E.Board(); seq.forEach((x) => b.push(b.parse(x)));
+        const start = seq.length, target = Math.min(start + 6, Math.max(start + 1, 12));
+        while ((seq.length < target || !mineLast(seq.length)) && seq.length < start + 8 && b.moves().length) {
+          const m = RVW.uciMove(b, await best(b)); if (!m) break;
+          seq.push(b.san(m)); b.push(m);
+        }
+        while (seq.length > 1 && !mineLast(seq.length)) seq.pop();
+        out.push(seq);
+        FIN_ST[id] = (i + 1) / c.raw.length; paintFin(id);
+      }
+    } catch (e) { FIN_ST[id] = null; paintFin(id); return; }
+    for (let i = out.length - 1; i >= 0; i--) { const k = out[i].join(" ") + " "; if (out.some((x, j) => j !== i && (x.join(" ").startsWith(k) || (j < i && x.join(" ") === out[i].join(" "))))) out.splice(i, 1); }
+    const c2 = (state.custom || []).find((x) => x.id === id); if (!c2 || !c2.raw) return;
+    dbLines(c2, out, true, usedLi && usedSf ? "the moves most played on Lichess and Stockfish's choices" : usedLi ? "the moves most played on Lichess at club level" : "Stockfish's choices");
+    delete c2.raw; FIN_ST[id] = null;
+    touch(); rebuildCourses();
+    if (route === "course-" + id) renderCourse(); else if (route === "courses") renderCourses();
+  }
+  function paintFin(id) {
+    const el = $("#co-fin"); if (!el || route !== "course-" + id) return;
+    const p = FIN_STATE(id);
+    el.hidden = p == null; if (p != null) el.textContent = `Filling in your answers past the named theory${liToken() ? " with Lichess games" : " with Stockfish"}: ${Math.round(100 * p)}%`;
+  }
+  const FIN_STATE = (id) => (FIN_ST[id] != null ? FIN_ST[id] : null);
   // every named line whose name contains this one, played from the moves they all share
   function poolFor(name) {
     const n = normName(name), pool = ODB.list.filter((x) => x.n === n || x.n.startsWith(n + " ") || x.n.includes(" " + n + " ") || x.n.endsWith(" " + n));
@@ -2980,7 +3049,7 @@
     const pf = hit.typed ? null : poolFor(hit.name);
     const c = pf ? buildDbCourse(pf.root, { side: side || sideOf(hit.name, hit.sans), pool: pf.pool, name: hit.name }) : buildDbCourse(hit.sans, { side: side || parityOf(hit.sans) });
     if (!c) { toast("The opening database isn't loaded yet."); return; }
-    saveCustom(c); touch(); rebuildCourses();
+    saveCustom(c); touch(); rebuildCourses(); finishCourse(c.id);
     cSearch = ""; const inp = $("#c-search"); if (inp) inp.value = "";
     toast(`Built "${c.name}": ${c.lines.length} line${c.lines.length === 1 ? "" : "s"} from the Lichess opening database`);
     go("course-" + c.id);
@@ -3182,7 +3251,7 @@
       }
       // a short list you'll act on: your repertoire, your main openings, then rating picks, weak spots and problem replies
       items.sort((a, b) => a.pri - b.pri); items.length = Math.min(items.length, 8);
-      items.forEach((x) => { saveCustom(x.c); delete x.c; delete x.pri; });
+      items.forEach((x) => { saveCustom(x.c); if (x.c.raw) finishCourse(x.c.id); delete x.c; delete x.pri; });
       // drop old auto-built courses that never made it into your practice
       const keep = new Set(items.map((x) => x.id));
       state.custom = (state.custom || []).filter((c) => !c.rec || keep.has(c.id) || state.enabled[c.id] || Object.keys(state.cards).some((k) => k.startsWith(c.id + "|")));
@@ -3283,7 +3352,8 @@
       <div class="row"><button class="btn" data-act="course-practice" data-c="${esc(id)}">${s.due ? `Review ${s.due} due` : "Learn new moves"}</button>
       <button class="btn ghost" data-act="toggle" data-c="${esc(id)}">${on ? "Remove from daily practice" : "Add to daily practice"}</button>
       ${c.custom ? `<button class="btn ghost danger" data-act="del-custom" data-c="${esc(id)}">Delete this course</button>` : ""}</div>
-      <p class="small">${s.learned} learned, ${s.learning} learning, ${s.fresh} new out of ${s.total} moves to know.</p>`;
+      <p class="small">${s.learned} learned, ${s.learning} learning, ${s.fresh} new out of ${s.total} moves to know.</p><p class="small" id="co-fin" aria-live="polite" hidden></p>`;
+    paintFin(id);
     $("#co-lines").innerHTML = cc.lines.map((x, i) => `<li><button class="ln ${i === studyPos.l ? "cur" : ""}" data-act="pick-line" data-l="${i}"><b>${esc(x.name)}</b><small>${x.side === "w" ? "White" : "Black"} - ${Math.ceil(x.moves.length / 2)} moves</small></button></li>`).join("");
     const b = new E.Board(); let last = null;
     for (let i = 0; i < studyPos.ply; i++) { const m = b.parse(L.moves[i].san); last = [m[0], m[1]]; b.push(m); }
@@ -3739,7 +3809,11 @@
     window.addEventListener("resize", fitBoards);
     if (window.ResizeObserver) new ResizeObserver(fitBoards).observe($("main"));
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBoards);
-    BIG = (async () => { await loadReviews(); upgradeReviews(); syncMistakes(); render(); await restoreImport(); resumeJob(); })();
+    BIG = (async () => { await loadReviews(); upgradeReviews(); syncMistakes(); render(); await restoreImport(); resumeJob();
+      // database courses whose answers weren't filled in before the page closed
+      const todo = (state.custom || []).filter((c) => c.raw).map((c) => c.id);
+      if (todo.length) { await loadOdb(); todo.forEach(finishCourse); }
+    })();
     const gEl = $("#rv-graph");
     gEl.addEventListener("pointermove", (e) => {
       if (!RV || !RV.rv) return; const svg = gEl.querySelector("svg"), tip = gEl.querySelector(".gtip"); if (!svg || !tip) return;
