@@ -6,39 +6,80 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
-  /* move sounds, made with Web Audio (no files) */
+  // piece markup: an SVG piece drawn by CSS class (wK, bQ, ...)
+  const pcCls = (p) => (p === p.toUpperCase() ? "w" : "b") + p.toUpperCase();
+  const pcHtml = (p) => `<b class="pc ${pcCls(p)}"></b>`;
+  /* sounds, synthesised once with Web Audio (no sound files): a wooden "tock" for moves,
+     a sharper double knock for captures, soft marimba notes for right and wrong answers */
   const SND = {
-    ctx: null,
-    init() { if (this.ctx) return; try { const A = window.AudioContext || window.webkitAudioContext; if (A) this.ctx = new A(); } catch (e) { this.ctx = null; } },
+    ctx: null, out: null, bufs: null,
+    init() {
+      if (this.ctx) return;
+      try {
+        const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+        this.ctx = new A();
+        const comp = this.ctx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.1;
+        this.out = this.ctx.createGain(); this.out.connect(comp); comp.connect(this.ctx.destination);
+        this.bufs = this.build();
+      } catch (e) { this.ctx = null; }
+    },
+    // damped sine modes (frequency, decay time, level) plus a short noise click: how a wooden piece hits a board
+    build() {
+      const c = this.ctx, sr = c.sampleRate;
+      let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+      const make = (dur, parts) => {
+        const n = Math.ceil(dur * sr), buf = c.createBuffer(1, n, sr), d = buf.getChannelData(0);
+        for (const pt of parts) {
+          const i0 = Math.floor(pt.at * sr);
+          if (pt.click) { let prev = 0; for (let i = 0; i < sr * 0.006 && i0 + i < n; i++) { const w = rnd(), hp = w - prev * 0.6; prev = w; d[i0 + i] += pt.click * hp * Math.exp(-i / sr / 0.0011); } }
+          for (const [f, tau, amp, glide] of pt.modes || []) {
+            let ph = 0;
+            for (let i = 0; i0 + i < n; i++) {
+              const t = i / sr, e = Math.exp(-t / tau); if (e < 2e-4) break;
+              const fr = glide ? f * (1 + glide * Math.exp(-t / 0.012)) : f;
+              ph += 2 * Math.PI * fr / sr;
+              d[i0 + i] += amp * e * Math.sin(ph) * Math.min(1, t / (pt.att || 0.0004));
+            }
+          }
+        }
+        let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+        const g = 0.9 / (pk || 1); for (let i = 0; i < n; i++) d[i] *= g;
+        return buf;
+      };
+      const tock = (at, k, v) => ({ at, click: 0.55 * v, modes: [[150 * k, 0.03, 0.9 * v, 0.35], [460 * k, 0.026, 0.55 * v], [1030 * k, 0.018, 0.5 * v], [1720 * k, 0.012, 0.32 * v], [2650 * k, 0.008, 0.2 * v], [3900 * k, 0.005, 0.12 * v]] });
+      const note = (at, f, v, tau) => ({ at, att: 0.004, modes: [[f, tau || 0.32, v], [f * 3.98, (tau || 0.32) * 0.28, 0.32 * v], [f * 9.9, (tau || 0.32) * 0.1, 0.08 * v]] });
+      const B = {
+        move: make(0.16, [tock(0, 1, 1)]),
+        capture: make(0.2, [tock(0, 1.18, 0.55), tock(0.034, 0.94, 1)]),
+        castle: make(0.26, [tock(0, 1, 0.9), tock(0.11, 1.08, 0.75)]),
+        check: make(0.42, [tock(0, 1, 1), note(0.02, 1318.5, 0.38, 0.22)]),
+        ok: make(0.7, [note(0, 1046.5, 0.8), note(0.09, 1568, 0.75, 0.45)]),
+        bad: make(0.45, [note(0, 392, 0.8, 0.16), note(0.11, 311.1, 0.75, 0.2)]),
+        best: make(0.95, [note(0, 1046.5, 0.7), note(0.08, 1318.5, 0.7), note(0.16, 1568, 0.7), note(0.24, 2093, 0.65, 0.5)]),
+        end: make(0.5, [note(0, 784, 0.7, 0.3), note(0.12, 523.3, 0.7, 0.35)]),
+      };
+      return B;
+    },
     play(kind) {
       if (!state || state.settings.sound === false) return;
-      this.init(); const c = this.ctx; if (!c) return;
+      this.init(); const c = this.ctx; if (!c || !this.bufs) return;
       if (c.state === "suspended") c.resume().catch(() => {});
-      const t = c.currentTime + 0.01;
-      const click = (when, vol, freq) => {
-        const len = Math.floor(c.sampleRate * 0.05), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 6);
-        const src = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain();
-        bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = 1.4; g.gain.value = vol;
-        src.buffer = buf; src.connect(bp); bp.connect(g); g.connect(c.destination); src.start(t + when);
-      };
-      const tone = (when, f, dur, vol, type) => {
-        const o = c.createOscillator(), g = c.createGain(); o.type = type || "sine"; o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, t + when); g.gain.exponentialRampToValueAtTime(vol, t + when + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + when + dur);
-        o.connect(g); g.connect(c.destination); o.start(t + when); o.stop(t + when + dur + 0.05);
-      };
-      if (kind === "move") click(0, 0.9, 1500);
-      else if (kind === "capture") { click(0, 1.1, 1100); click(0.045, 0.7, 1700); }
-      else if (kind === "check") { click(0, 0.9, 1500); tone(0.03, 880, 0.18, 0.08); }
-      else if (kind === "ok") { tone(0, 660, 0.14, 0.09); tone(0.1, 990, 0.22, 0.09); }
-      else if (kind === "bad") tone(0, 180, 0.22, 0.08, "square");
+      const buf = this.bufs[kind] || this.bufs.move, src = c.createBufferSource(), g = c.createGain();
+      src.buffer = buf;
+      if (/^(move|capture|castle|check)$/.test(kind)) src.playbackRate.value = 0.96 + Math.random() * 0.08;
+      const vol = state.settings.vol != null ? state.settings.vol : 0.8;
+      g.gain.value = vol * (kind === "capture" ? 1 : kind === "bad" ? 0.7 : 0.85);
+      src.connect(g); g.connect(this.out); src.start();
     },
   };
   document.addEventListener("pointerdown", () => SND.init(), { once: true });
   // sound for move m played from board b (before the move)
   function moveSound(b, m) {
-    try { const cap = !!b.b[m[1]] || (b.b[m[0]].toLowerCase() === "p" && m[1] === b.ep && (m[0] & 7) !== (m[1] & 7)); const c = b.copy(); c.push(m); SND.play(c.inCheck() ? "check" : cap ? "capture" : "move"); } catch (e) { /* silent */ }
+    try {
+      const pc = b.b[m[0]].toLowerCase(), cap = !!b.b[m[1]] || (pc === "p" && m[1] === b.ep && (m[0] & 7) !== (m[1] & 7));
+      const c = b.copy(); c.push(m);
+      SND.play(c.inCheck() ? "check" : cap ? "capture" : pc === "k" && Math.abs(m[1] - m[0]) === 2 ? "castle" : "move");
+    } catch (e) { /* silent */ }
   }
   const ICON = { brilliant: "!!", great: "!", best: "★", excellent: "✓", good: "✓", book: "≡", inaccuracy: "?!", mistake: "?", miss: "✕", blunder: "??", forced: "→" };
 
@@ -201,12 +242,17 @@
   }
 
   /* ------------------------------------------------------------ board view */
+  const NAV_KEYS = { ArrowLeft: -1, ArrowRight: 1, Home: -9999, End: 9999 };
   class BoardView {
     constructor(el, onMove, opts) {
       this.el = el; this.onMove = onMove; this.board = new E.Board(); this.orient = "w"; this.onIdle = (opts && opts.onIdle) || null; this.hov = -1;
       this.sel = -1; this.marks = {}; this.interactive = false; this.drag = null;
       this.ua = { marks: new Set(), arrows: [] }; this.rfrom = null; this.anim = null;
+      this.hist = []; this.view = -1; this.live = null; this.nav = null; this.kb = false; this.ptr = false;
       el.addEventListener("contextmenu", (e) => e.preventDefault());
+      // keyboard mode only when the board was reached with Tab; after a click the arrow keys step through moves
+      el.addEventListener("pointerdown", () => { this.ptr = true; this.kb = false; setTimeout(() => (this.ptr = false), 0); }, true);
+      el.addEventListener("focus", () => { if (!this.ptr) this.kb = true; });
       el.addEventListener("pointerdown", (e) => this.down(e));
       window.addEventListener("pointermove", (e) => this.move(e));
       window.addEventListener("pointerup", (e) => this.up(e));
@@ -214,7 +260,65 @@
       this.focus = 52;
       this.render();
     }
+    // while an earlier position is being viewed, interaction is off and new positions wait in this.live
+    get interactive() { return !!this._int && this.view < 0; }
+    set interactive(v) { this._int = !!v; }
     set(board, orient, last, opts) {
+      this.live = [board, orient, last, opts];
+      if (this.view >= 0) { this.orient = orient || "w"; this.navUi(); return; }
+      this.show(board, orient, last, opts);
+    }
+    /* move history: runners record each real position; the nav bar and arrow keys step back through them */
+    histReset(list) { clearTimeout(this.introT); this.intro = false; this.hist = (list || []).filter((e) => e && e.b).map((e) => ({ b: e.b.copy(), last: e.last || null })); this.view = -1; this.navUi(); }
+    rec(b, last) {
+      const top = this.hist[this.hist.length - 1];
+      if (top && top.b.fen() === b.fen()) return;
+      this.hist.push({ b: b.copy(), last: last || null }); if (this.hist.length > 600) this.hist.shift();
+      this.navUi();
+    }
+    // show the position before the latest move, then play that move in (the opponent's last move)
+    playIn(ms) {
+      if (this.hist.length < 2 || !this.live) return;
+      const tok = this.hist; this.view = tok.length - 2; this.intro = true;
+      const e = tok[this.view]; this.show(e.b.copy(), this.orient, e.last, {}); this.navUi();
+      clearTimeout(this.introT);
+      this.introT = setTimeout(() => { if (this.hist === tok && this.intro) this.step(9999, true); }, ms || 450);
+    }
+    step(d, auto) {
+      const n = this.hist.length; if (!n) return false;
+      if (!auto && this.onNav) this.onNav();
+      const cur = this.view >= 0 ? this.view : n - 1, to = clamp(cur + d, 0, n - 1);
+      this.intro = false; clearTimeout(this.introT);
+      if (to === cur) { if (this.view >= 0 && to === n - 1) { this.view = -1; this.relive(false); } return false; }
+      const fwd = to === cur + 1, e = this.hist[to];
+      if (fwd && e.last) { const pb = this.hist[cur].b, m = pb.moves().find((x) => x[0] === e.last[0] && x[1] === e.last[1]); if (m) moveSound(pb, m); }
+      if (to === n - 1) { this.view = -1; this.relive(fwd); }
+      else { this.view = to; this.show(e.b.copy(), this.orient, e.last, { anim: fwd }); }
+      this.navUi(); return true;
+    }
+    relive(anim) {
+      if (!this.live) return;
+      const [b, o, l, op] = this.live, opts = Object.assign({}, op || {}); opts.anim = anim;
+      this.show(b, o, l, opts); this.navUi();
+    }
+    attachNav(nav) {
+      this.nav = nav;
+      const ic = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+      nav.innerHTML = [[-9999, "First position", "M6 5v14M18 5l-9 7 9 7z"], [-1, "Previous move", "M16 5l-9 7 9 7z"]].map(([d, l, path]) => `<button type="button" data-d="${d}" aria-label="${l}" title="${l}">${ic(path)}</button>`).join("") +
+        `<span class="bnav-at" aria-live="polite"></span>` +
+        [[1, "Next move", "M8 5l9 7-9 7z"], [9999, "Latest position", "M6 5l9 7-9 7zM18 5v14"]].map(([d, l, path]) => `<button type="button" data-d="${d}" aria-label="${l}" title="${l}">${ic(path)}</button>`).join("");
+      nav.addEventListener("click", (e) => { const b = e.target.closest("button[data-d]"); if (b) this.step(+b.dataset.d); });
+      this.navUi();
+    }
+    navUi() {
+      this.el.classList.toggle("past", this.view >= 0 && !this.intro);
+      if (!this.nav) return;
+      const n = this.hist.length, cur = this.view >= 0 ? this.view : n - 1;
+      this.nav.querySelectorAll("button").forEach((b) => { b.disabled = n < 2 || (+b.dataset.d < 0 ? cur <= 0 : cur >= n - 1); });
+      const at = this.nav.querySelector(".bnav-at");
+      if (at) at.textContent = this.view >= 0 && !this.intro ? `Earlier position (${cur + 1}/${n})` : "";
+    }
+    show(board, orient, last, opts) {
       this.board = board; this.orient = orient || "w"; this.last = last || null; this.sel = -1;
       this.ua = { marks: new Set(), arrows: [] };
       this.anim = opts && opts.anim && last ? [last[0], last[1]] : null;
@@ -237,7 +341,7 @@
         if (this.ua.marks.has(sq)) cls.push("um");
         if (this.interactive && sq === this.focus) cls.push("kb");
         const coord = state.settings.coords ? ((i % 8 === 0 ? `<i class="rk">${r + 1}</i>` : "") + (i >= 56 ? `<i class="fl">${E.FILES[f]}</i>` : "")) : "";
-        const piece = p ? `<b class="pc ${p === p.toUpperCase() ? "w" : "b"}">${GLYPH[p.toLowerCase()]}︎</b>` : "";
+        const piece = p ? pcHtml(p) : "";
         const badge = this.badge && this.badge.sq === sq ? `<span class="badge c-${this.badge.cls}" title="${esc(this.badge.label || "")}">${ICON[this.badge.cls] || ""}</span>` : "";
         cells.push(`<div class="${cls.join(" ")}" data-sq="${sq}" aria-label="${E.sqName(sq)}${p ? " " + p : ""}">${piece}${coord}${badge}</div>`);
       }
@@ -283,6 +387,7 @@
       if (e.button === 2) { this.rfrom = +c.dataset.sq; return; }
       if (e.button === 0 && (this.ua.marks.size || this.ua.arrows.length)) { this.ua = { marks: new Set(), arrows: [] }; this.render(); }
       if (e.button !== 0) return;
+      if (this.view >= 0) { const wasIntro = this.intro; this.step(9999); if (!wasIntro) return; }
       if (!this.interactive) { if (this.onIdle) this.onIdle(); return; }
       const sq = +c.dataset.sq;
       if (this.sel >= 0 && sq !== this.sel && !this.own(sq)) { this.tryMove(this.sel, sq); return; }
@@ -293,7 +398,7 @@
         if (pc) {
           const ghost = pc.cloneNode(true); ghost.classList.add("dragpc");
           const size = this.el.getBoundingClientRect().width / 8;
-          ghost.style.width = ghost.style.height = size + "px"; ghost.style.fontSize = (size * 0.78) + "px";
+          ghost.style.width = ghost.style.height = size + "px";
           document.body.appendChild(ghost);
           try { this.el.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
           this.drag = { from: sq, ghost, x: e.clientX, y: e.clientY, moved: false, size, id: e.pointerId };
@@ -334,6 +439,7 @@
       else this.render();
     }
     key(e) {
+      if (this.nav && !this.kb) { const d = NAV_KEYS[e.key]; if (d) { e.preventDefault(); this.step(d); return; } }
       if (!this.interactive) return;
       const dir = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
       if (dir) {
@@ -356,7 +462,7 @@
     }
     promo(cands) {
       const box = $("#promo"); const white = this.board.white;
-      box.innerHTML = "<p>Promote to</p>" + ["q", "r", "b", "n"].map((p) => `<button data-p="${p}" class="pc ${white ? "w" : "b"}">${GLYPH[p]}︎</button>`).join("");
+      box.innerHTML = "<p>Promote to</p>" + ["q", "r", "b", "n"].map((p) => `<button data-p="${p}" aria-label="${RVW.PIECE[p]}">${pcHtml(white ? p.toUpperCase() : p)}</button>`).join("");
       box.hidden = false;
       box.onclick = (e) => { const bt = e.target.closest("button"); if (!bt) return; box.hidden = true; this.onMove(cands.find((m) => m[2] === bt.dataset.p)); };
     }
@@ -395,13 +501,15 @@
     S.current = ci; S.hints = 0; S.wrong = 0; S.start = performance.now(); S.fb = null;
     const b = new E.Board();
     let last = null;
-    for (const mv of ci.before) { const m = b.parse(mv.san); last = [m[0], m[1]]; b.push(m); }
-    S.board = b;
+    const hist = [{ b: b.copy() }];
+    for (const mv of ci.before) { const m = b.parse(mv.san); last = [m[0], m[1]]; b.push(m); hist.push({ b: b.copy(), last }); }
+    S.board = b; BV.histReset(hist);
     S.answer = b.parse(ci.move.san);
     const fresh = !cs(id) && !S.shown.has(id) && !ci.cc.course.quizFirst;
     S.mode = fresh ? "learn" : "quiz";
     BV.interactive = true;
     BV.set(b, ci.side, last, fresh ? { arrow: [S.answer[0], S.answer[1]] } : {});
+    if (ci.before.length) BV.playIn(380);
     renderPractice();
   }
 
@@ -452,7 +560,7 @@
     afterAnswer(true);
   }
   function showMoveMade(m, kind) {
-    const b = S.board.copy(); moveSound(b, m); b.push(m);
+    const b = S.board.copy(); moveSound(b, m); b.push(m); BV.rec(b, [m[0], m[1]]);
     BV.interactive = false;
     BV.set(b, S.current.side, [m[0], m[1]], { anim: !BV.dragged });
     BV.flash(kind);
@@ -484,6 +592,7 @@
     S = { kind: "line", cc, L, li, ply: 0, ok: 0, done: 0, wrong: 0, title: `${cc.course.name}: ${L.name}`, finished: false, mistakes: [] };
     S.board = new E.Board();
     go("practice");
+    BV.histReset([{ b: S.board }]);
     BV.set(S.board, L.side, null, {});
     lineStep();
   }
@@ -494,7 +603,7 @@
     const mine = (S.ply % 2 === 0) === (L.side === "w");
     if (!mine || S.ply < L.start) {
       BV.interactive = false; renderPractice();
-      S.auto = setTimeout(() => { const m = S.board.parse(L.moves[S.ply].san); const fast = S.ply < L.start; if (!fast) moveSound(S.board, m); S.board.push(m); S.ply++; BV.set(S.board, L.side, [m[0], m[1]], { anim: !fast }); lineStep(); }, S.ply < L.start ? 250 : 550);
+      S.auto = setTimeout(() => { const m = S.board.parse(L.moves[S.ply].san); const fast = S.ply < L.start; if (!fast) moveSound(S.board, m); S.board.push(m); S.ply++; BV.rec(S.board, [m[0], m[1]]); BV.set(S.board, L.side, [m[0], m[1]], { anim: !fast }); lineStep(); }, S.ply < L.start ? 250 : 550);
       return;
     }
     S.answer = S.board.parse(L.moves[S.ply].san); S.wrong = 0;
@@ -507,7 +616,7 @@
       if (ok && !S.wrong) S.ok++;
       if (!ok) S.mistakes.push(E.numbered([mv.san], S.ply));
       S.done++;
-      moveSound(S.board, S.answer); S.board.push(S.answer); S.ply++;
+      moveSound(S.board, S.answer); S.board.push(S.answer); S.ply++; BV.rec(S.board, [S.answer[0], S.answer[1]]);
       BV.set(S.board, S.L.side, [S.answer[0], S.answer[1]], ok ? { anim: !BV.dragged } : { arrow: [S.answer[0], S.answer[1]], anim: true });
       BV.flash(ok ? "ok" : "no");
       feedback(ok ? "Correct." : `The line plays ${E.numbered([mv.san], S.ply - 1)}.`, ok ? "ok" : "no", mv.comment);
@@ -1054,6 +1163,7 @@
   /* --- review screen */
   function renderReview() {
     $("#rv-hub").hidden = !!RV; $("#rv-game").hidden = !RV;
+    if (route === "review" && "review:" + !!RV !== lastScreen) { lastScreen = "review:" + !!RV; window.scrollTo(0, 0); fitBoards(); }
     if (RV) renderRvGame(); else renderRvHub();
   }
   const icon = (cls) => `<i class="ic c-${cls}" aria-hidden="true">${ICON[cls] || ""}</i>`;
@@ -1119,7 +1229,7 @@
       const rows = ["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"].map((c) => `<tr class="${R.rv.counts.w[c] + R.rv.counts.b[c] ? "" : "zero"}"><td class="n c-${c}">${R.rv.counts.w[c]}</td><td class="l">${icon(c)} ${esc(RVW.LABEL[c])}</td><td class="n c-${c}">${R.rv.counts.b[c]}</td></tr>`).join("");
       const phRow = (key, label) => { const gw = gradeOf(ph.w[key]), gb = gradeOf(ph.b[key]); return gw || gb ? `<tr><td class="n">${gw ? `${icon(gw)} ${Math.round(ph.w[key])}` : "-"}</td><td class="l">${label}</td><td class="n">${gb ? `${icon(gb)} ${Math.round(ph.b[key])}` : "-"}</td></tr>` : ""; };
       const keys = R.rv.recs.filter((r) => NOTABLE.includes(r.cls) && (!m.me || r.color === m.me || r.cls === "blunder" || r.cls === "brilliant"));
-      $("#rv-report").innerHTML = `<div class="rep-coach"><span class="coach-av" aria-hidden="true">&#9822;&#xFE0E;</span><p>${esc(coachSummary(R))}</p></div>
+      $("#rv-report").innerHTML = `<div class="rep-coach"><span class="coach-av" aria-hidden="true"><b class="pc wN"></b></span><p>${esc(coachSummary(R))}</p></div>
         <div class="accs">${cell("w")}${cell("b")}</div>
         <table class="rep-ct"><thead><tr><th>${esc(m.white)}</th><th></th><th>${esc(m.black)}</th></tr></thead><tbody>${rows}</tbody></table>
         <table class="rep-ct rep-ph"><thead><tr><th colspan="3">How each phase went</th></tr></thead><tbody>${phRow("opening", "Opening")}${phRow("middlegame", "Middlegame")}${phRow("endgame", "Endgame")}</tbody></table>
@@ -1513,13 +1623,17 @@
   function nextPuzzle() {
     if (PZ.i + 1 >= PZ.q.length && PZ.retry.length) { PZ.q.push(...PZ.retry); PZ.retry = []; }
     PZ.i++;
-    if (PZ.i >= PZ.q.length) { PZ.cur = null; PZ.finished = true; renderPuzzles(); SND.play("ok"); return; }
+    if (PZ.i >= PZ.q.length) { PZ.cur = null; PZ.finished = true; renderPuzzles(); SND.play("best"); return; }
     const p = PZ.q[PZ.i], b = pzBoardAt(p);
     if (!b) return nextPuzzle();
     const pm = p.k > 0 ? moveFromSan(pzBoardAt({ g: p.g, k: p.k - 1 }) || new E.Board(), p.g.sans[p.k - 1]) : null;
     PZ.cur = { p, start: b.copy(), board: b, step: 0, failed: false, hints: 0, done: false, msg: null, kindMsg: "", again: PZ.q.indexOf(p) < PZ.i, last: pm ? [pm[0], pm[1]] : null };
+    PZ.cur.last0 = PZ.cur.last;
     PB.interactive = true;
+    const pb = p.k > 0 ? pzBoardAt({ g: p.g, k: p.k - 1 }) : null;
+    PB.histReset([pb && pm ? { b: pb } : null, { b, last: PZ.cur.last }]);
     PB.set(b, p.side, PZ.cur.last, {});
+    if (pb && pm) PB.playIn(480);
     renderPuzzles();
     if (p.kind !== "fame" && p.g.str === "fast" && !state.puz.vf[p.id]) verifyPuzzle(PZ.cur);
   }
@@ -1540,7 +1654,7 @@
     c.busy = false;
     if (bad) { state.puz.x[p.id] = 1; PUZ_CACHE = null; touch(); toast("A deeper check found your game move was fine there, so that puzzle was dropped."); nextPuzzle(); return; }
     state.puz.vf[p.id] = 1; touch();
-    c.msg = null; PB.interactive = true; renderPzSide();
+    c.msg = null; PB.interactive = true; PB.render(); renderPzSide();
   }
   function pzSay(text, kind, extra) { if (!PZ || !PZ.cur) return; PZ.cur.msg = { text, kind: kind || "", extra: extra || "" }; renderPzSide(); }
   function pzExpected() { const c = PZ.cur, p = c.p; return p.kind === "win" && p.line ? p.line[c.step * 2] : p.kind === "fame" ? p.mo.uci : p.mo.top; }
@@ -1563,7 +1677,7 @@
       show();
       const lastStep = p.kind !== "win" || !p.line || c.step * 2 + 1 >= p.line.length || mates;
       if (!lastStep) {
-        c.board = after; c.busy = true; PB.flash("ok");
+        c.board = after; c.busy = true; PB.flash("ok"); PB.rec(after, [m[0], m[1]]);
         pzSay(`${san} - yes! Keep going.`, "ok");
         setTimeout(() => {
           if (!PZ || PZ.cur !== c) return;
@@ -1571,6 +1685,7 @@
           if (!rm) { c.busy = false; return pzSolved(c, san, "", m); }
           const rsan = c.board.san(rm);
           moveSound(c.board, rm); c.board.push(rm); c.last = [rm[0], rm[1]]; c.step++; c.busy = false;
+          PB.rec(c.board, c.last);
           PB.interactive = true; PB.set(c.board, p.side, c.last, { anim: true });
           pzSay(`${san} - yes! Your opponent replies ${rsan}. Find the next move.`, "ok");
         }, 600);
@@ -1607,6 +1722,7 @@
   }
   function pzSolved(c, san, note, m) {
     const p = c.p; c.done = true; PB.interactive = false; PB.flash("ok"); SND.play("ok");
+    PB.rec(c.board, m ? [m[0], m[1]] : c.last);
     const clean = !c.failed && !c.hints;
     const res = c.again ? { delta: 0, rated: false } : pzRecord(p, clean);
     if (clean) PZ.solved++;
@@ -1631,7 +1747,8 @@
     const tick = () => {
       if (!PZ || PZ.cur !== c || i >= ucis.length) return;
       const m = RVW.uciMove(b, ucis[i]); if (!m) return;
-      moveSound(b, m); b.push(m); i++;
+      if (PB.view < 0) moveSound(b, m); b.push(m); i++;
+      PB.rec(b, [m[0], m[1]]);
       PB.set(b.copy(), p.side, [m[0], m[1]], { anim: true, arrows: [] });
       setTimeout(tick, 750);
     };
@@ -1642,7 +1759,7 @@
     c.hints++;
     const p = c.p, exp = RVW.uciMove(c.board, pzExpected());
     if (c.hints === 1) {
-      const tip = p.kind === "fame" ? `It was a ${RVW.LABEL[p.mo.cls].toLowerCase()} move${p.mo.sac ? `: you gave up your ${RVW.PIECE[p.mo.sac]}` : ""}.` : (RVW.THEMES[p.theme] || {}).tip || "Look at checks, captures and threats.";
+      const tip = p.kind === "fame" ? `It was a ${RVW.LABEL[p.mo.cls].toLowerCase().replace(/ move$/, "")} move${p.mo.sac ? `: you gave up your ${RVW.PIECE[p.mo.sac]}` : ""}.` : (RVW.THEMES[p.theme] || {}).tip || "Look at checks, captures and threats.";
       pzSay(`Hint: ${tip}`, "info");
     } else if (exp) {
       PB.set(c.board, p.side, c.last, { marks: { [exp[0]]: "hint" } });
@@ -1653,10 +1770,12 @@
     const c = PZ && PZ.cur; if (!c) return;
     const p = c.p; let b = c.start.copy(), i = 0;
     const sans = p.g.sans.slice(p.k, p.k + 7);
+    PB.histReset([{ b, last: c.last0 }]);
     const tick = () => {
       if (!PZ || PZ.cur !== c || i >= sans.length) return;
       const m = moveFromSan(b, sans[i]); if (!m) return;
-      moveSound(b, m); b.push(m);
+      if (PB.view < 0) moveSound(b, m); b.push(m);
+      PB.rec(b, [m[0], m[1]]);
       PB.set(b.copy(), p.side, [m[0], m[1]], { anim: true, badge: i === 0 ? { sq: m[1], cls: p.mo.cls } : null });
       i++; setTimeout(tick, 900);
     };
@@ -1712,11 +1831,14 @@
     for (let i = 0; i < 64; i++) {
       const r = Math.floor(i / 8), f = i % 8, sq = orient === "w" ? (7 - r) * 8 + f : r * 8 + (7 - f), p = b.b[sq];
       const cls = ["sq", (f + r) % 2 ? "dk" : "lt"]; if (last && (sq === last[0] || sq === last[1])) cls.push("last");
-      h += `<div class="${cls.join(" ")}">${p ? `<b class="pc ${p === p.toUpperCase() ? "w" : "b"}">${GLYPH[p.toLowerCase()]}︎</b>` : ""}${badge && badge.sq === sq ? `<span class="badge c-${badge.cls}">${ICON[badge.cls]}</span>` : ""}</div>`;
+      h += `<div class="${cls.join(" ")}">${p ? pcHtml(p) : ""}${badge && badge.sq === sq ? `<span class="badge c-${badge.cls}">${ICON[badge.cls]}</span>` : ""}</div>`;
     }
     return `<div class="board mini-b" aria-hidden="true">${h}</div>`;
   }
   function renderPuzzles() {
+    fitBoards();
+    const scr = "puzzles:" + !!(LP || (PZ && (PZ.cur || PZ.finished)));
+    if (route === "puzzles" && scr !== lastScreen) { lastScreen = scr; window.scrollTo(0, 0); }
     const playing = !!(PZ && (PZ.cur || PZ.finished));
     $("#lp-play").hidden = !LP;
     $("#pz-hub").hidden = playing || !!LP; $("#pz-play").hidden = !playing || !!LP;
@@ -1735,10 +1857,10 @@
     }
     const c = PZ.cur; if (!c) return;
     const p = c.p, th = RVW.THEMES[p.theme], g = p.g;
-    const ctx = p.kind === "fame" ? `Your ${RVW.LABEL[p.mo.cls].toLowerCase()} move vs ${p.opp}${g.date ? " (" + g.date + ")" : ""}` : `vs ${p.opp}${g.date ? " (" + g.date + ")" : ""}, move ${moveNo(p.k)}`;
+    const ctx = p.kind === "fame" ? `Your ${RVW.LABEL[p.mo.cls].toLowerCase().replace(/ move$/, "")} move vs ${p.opp}${g.date ? " (" + g.date + ")" : ""}` : `vs ${p.opp}${g.date ? " (" + g.date + ")" : ""}, move ${moveNo(p.k)}`;
     const task = p.kind === "check" ? `You played ${p.mo.san} here and it was a ${p.mo.cls}. Find a move that keeps your position.` :
       p.kind === "win" ? `Your opponent just slipped and you missed it. Find the ${p.mate ? "mate" : "winning move"}${p.n > 1 ? ` (${Math.ceil(p.n / 2)} moves)` : ""}.` :
-      `You found a ${RVW.LABEL[p.mo.cls].toLowerCase()} move here. Can you find it again?`;
+      `You found a ${RVW.LABEL[p.mo.cls].toLowerCase().replace(/ move$/, "")} move here. Can you find it again?`;
     const m = c.msg;
     box.innerHTML = `<p class="ctx">${esc(KIND[p.kind].name)} - ${esc(p.kind === "fame" ? RVW.LABEL[p.mo.cls] : th ? th.name : "")}${p.kind !== "fame" ? ` - rated ${p.D}` : ""}</p>
       <p class="who">${p.side === "w" ? "White" : "Black"} to play</p>
@@ -2170,10 +2292,10 @@
 
   function liToPuzzle(o) {
     try {
-      const b = new E.Board(); let last = null;
-      for (const san of String(o.game.pgn).split(" ")) { if (!san) continue; const m = moveFromSan(b, san); if (!m) return null; b.push(m); last = [m[0], m[1]]; }
+      const b = new E.Board(); let last = null, prev = null, prevLast = null;
+      for (const san of String(o.game.pgn).split(" ")) { if (!san) continue; const m = moveFromSan(b, san); if (!m) return null; prev = b.copy(); prevLast = last; b.push(m); last = [m[0], m[1]]; }
       const c = b.copy(); for (const u of o.puzzle.solution) { const m = RVW.uciMove(c, u); if (!m) return null; c.push(m); }
-      return { id: "li:" + o.puzzle.id, lid: o.puzzle.id, src: "li", start: b, last, side: b.white ? "w" : "b", sol: o.puzzle.solution.slice(), rating: o.puzzle.rating, themes: o.puzzle.themes || [] };
+      return { id: "li:" + o.puzzle.id, lid: o.puzzle.id, src: "li", start: b, last, prev, prevLast, side: b.white ? "w" : "b", sol: o.puzzle.solution.slice(), rating: o.puzzle.rating, themes: o.puzzle.themes || [] };
     } catch (e) { return null; }
   }
   async function liBatch(angle, difficulty, nb) {
@@ -2187,7 +2309,7 @@
     return allPuzzles().filter((p) => p.kind === "win" && p.line && p.line.length && (!filter || filter(p))).map((p) => {
       const b = pzBoardAt(p); if (!b) return null;
       const pb = p.k > 0 ? pzBoardAt({ g: p.g, k: p.k - 1 }) : null, pm = pb ? moveFromSan(pb, p.g.sans[p.k - 1]) : null;
-      return { id: "me:" + p.id, src: "me", ref: p, start: b, last: pm ? [pm[0], pm[1]] : null, side: p.side, sol: p.line.slice(), rating: p.D, themes: [OWN2LI[p.theme] || "middlegame"], opp: p.opp, date: p.g.date };
+      return { id: "me:" + p.id, src: "me", ref: p, start: b, last: pm ? [pm[0], pm[1]] : null, prev: pm ? pb : null, side: p.side, sol: p.line.slice(), rating: p.D, themes: [OWN2LI[p.theme] || "middlegame"], opp: p.opp, date: p.g.date };
     }).filter(Boolean);
   }
   function weakThemes() {
@@ -2266,7 +2388,7 @@
       if (L.newBest) state.puz.rush[key] = L.score;
       (state.puz.rushHist || (state.puz.rushHist = [])).push([TODAY(), key, L.score]);
       if (state.puz.rushHist.length > 200) state.puz.rushHist.shift();
-      touch(); SND.play(L.newBest ? "ok" : "move");
+      touch(); SND.play(L.newBest ? "best" : "end");
     }
     renderLpSide();
   }
@@ -2281,7 +2403,10 @@
     }
     const p = L.queue.shift(); L.used.add(p.id);
     L.cur = { p, board: p.start.copy(), step: 0, failed: false, hints: 0, done: false, last: p.last, msg: null, t0: Date.now() };
-    LB.interactive = true; LB.set(p.start.copy(), p.side, p.last, {});
+    LB.interactive = true;
+    LB.histReset([p.prev ? { b: p.prev, last: p.prevLast } : null, { b: p.start, last: p.last }]);
+    LB.set(p.start.copy(), p.side, p.last, {});
+    if (p.prev) LB.playIn(L.mode === "rush" ? 280 : 480);
     renderLpSide();
   }
   function lpMove(m) {
@@ -2293,13 +2418,14 @@
     moveSound(before, m);
     LB.interactive = false; LB.set(after.copy(), p.side, [m[0], m[1]], { anim: !LB.dragged });
     if (ok) {
-      c.board = after;
+      c.board = after; LB.rec(after, [m[0], m[1]]);
       if (lastStep || mates) return lpSolved();
       c.busy = true; c.msg = { kind: "ok", text: "Correct! Keep going." }; renderLpSide();
       setTimeout(() => {
         if (LP !== L || L.cur !== c) return;
         const rm = RVW.uciMove(c.board, p.sol[c.step * 2 + 1]); if (!rm) return lpSolved();
         moveSound(c.board, rm); c.board.push(rm); c.last = [rm[0], rm[1]]; c.step++; c.busy = false;
+        LB.rec(c.board, c.last);
         LB.interactive = true; LB.set(c.board.copy(), p.side, c.last, { anim: true });
         renderLpSide();
       }, L.mode === "rush" ? 260 : 420);
@@ -2348,7 +2474,7 @@
     const rest = c.p.sol.slice(c.step * 2); let b = c.board.copy(), i = 0;
     c.msg = { kind: "no", text: `Solution: ${E.numbered(RVW.playLine(c.board, rest, 12).sans, (c.board.fullmove - 1) * 2 + (c.board.white ? 0 : 1))}` };
     renderLpSide();
-    const tick = () => { if (LP !== L || L.cur !== c || i >= rest.length) return; const m = RVW.uciMove(b, rest[i]); if (!m) return; moveSound(b, m); b.push(m); i++; LB.set(b.copy(), c.p.side, [m[0], m[1]], { anim: true }); setTimeout(tick, 700); };
+    const tick = () => { if (LP !== L || L.cur !== c || i >= rest.length) return; const m = RVW.uciMove(b, rest[i]); if (!m) return; if (LB.view < 0) moveSound(b, m); b.push(m); i++; LB.rec(b, [m[0], m[1]]); LB.set(b.copy(), c.p.side, [m[0], m[1]], { anim: true }); setTimeout(tick, 700); };
     setTimeout(tick, 300);
   }
   function renderLpSide() {
@@ -2458,7 +2584,7 @@
   function showKeys() { $("#keys-help").hidden = false; $("#keys-close").focus(); }
 
   /* ------------------------------------------------------------ rendering */
-  let route = "today", lastAnalysis = null;
+  let route = "today", lastAnalysis = null, lastScreen = "";
   const views = ["today", "courses", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
   function go(r) { if (location.hash !== "#" + r) { location.hash = r; } else render(); }
   function readRoute() { const h = (location.hash || "").slice(1); route = h && (views.includes(h) || h.startsWith("course-")) ? h : "today"; }
@@ -2480,9 +2606,34 @@
     $$(".nav a").forEach((a) => a.setAttribute("aria-current", (route === a.getAttribute("href").slice(1) || (route.startsWith("course-") && a.getAttribute("href") === "#courses")) ? "page" : "false"));
     $$(".view").forEach((v) => (v.hidden = true));
     const name = route.startsWith("course-") ? "course" : route;
+    const screen = name === "review" ? "review:" + !!RV : name === "puzzles" ? "puzzles:" + !!(LP || (PZ && (PZ.cur || PZ.finished))) : route;
+    if (screen !== lastScreen) { lastScreen = screen; window.scrollTo(0, 0); }
     const v = $("#v-" + name); if (v) v.hidden = false;
     ({ today: renderToday, courses: renderCourses, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
+    fitBoards();
+  }
+  /* board size: as wide as its column allows, but never taller than the room left in the window,
+     and a whole number of pixels per square so every square is the same size */
+  let fitRaf = 0, fitN = 0, fitT = 0;
+  function fitBoards() {
+    cancelAnimationFrame(fitRaf);
+    fitRaf = requestAnimationFrame(() => {
+      const v = $$(".view").find((x) => !x.hidden); if (!v) return;
+      const b = $$(".board", v).find((x) => !x.classList.contains("mini-b") && x.offsetParent && !x.closest("[data-nofit]"));
+      const r = b ? b.getBoundingClientRect() : null, top = r ? r.top + scrollY : 0;
+      // a board far down a scrolling page (phones, long pages) just takes the column width
+      if (!b || top > innerHeight * 0.5) { v.style.removeProperty("--fit"); return; }
+      const col = b.closest(".play > *, .rvw > *, .study > *, .hero > *") || b;
+      const below = col === b ? 0 : clamp(col.getBoundingClientRect().bottom - r.bottom, 0, 150);
+      const room = innerHeight - top - below - 16;
+      const fit = Math.floor(clamp(room, Math.min(320, innerWidth - 28), 760) / 8) * 8;
+      const old = parseFloat(v.style.getPropertyValue("--fit")) || 0;
+      if (old && Math.abs(old - fit) < 8) return;
+      const now = Date.now(); if (now - fitT > 800) fitN = 0; fitT = now;
+      if (++fitN > 6) return; // never chase a layout that keeps changing
+      v.style.setProperty("--fit", fit + "px");
+    });
   }
 
   function renderTop() {
@@ -2667,7 +2818,7 @@
 
   function renderPrefs() {
     const st = state.settings;
-    $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false;
+    $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false; $("#s-vol").value = st.vol != null ? st.vol : 0.8; $("#s-vol").disabled = st.sound === false;
     $$("#s-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === st.theme));
     $("#s-store").textContent = store.mode === "account" ? "Your progress is saved to your Claude account, so it follows you between devices." : "Your progress is saved in this browser only. Use backups to move it.";
   }
@@ -2881,6 +3032,10 @@
     if (route === "practice" && e.key === "Enter" && $("#next") && !$("#next").hidden && document.activeElement !== $("#next")) { e.preventDefault(); $("#next").click(); }
     if (route === "puzzles" && e.key === "Enter" && $("#pz-next") && !$("#pz-play").hidden && document.activeElement !== $("#pz-next")) { e.preventDefault(); nextPuzzle(); }
     if (route === "puzzles" && e.key === "Enter" && LP && $("#lp-next") && document.activeElement !== $("#lp-next")) { e.preventDefault(); clearTimeout(LP.cur && LP.cur.auto); lpNext(); }
+    if ((route === "puzzles" || route === "practice") && !e.defaultPrevented && NAV_KEYS[e.key] && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.closest(".board")) {
+      const bv = route === "practice" ? BV : LP ? LB : PZ ? PB : null;
+      if (bv && bv.hist.length > 1) { e.preventDefault(); bv.step(NAV_KEYS[e.key]); }
+    }
     if (route === "review" && RV && !RV.retry && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       const d = { ArrowRight: 1, ArrowLeft: -1, Home: -9999, End: 9999 }[e.key];
       if (d && RV.ex) { e.preventDefault(); if (d < 0) rvExUndo(); }
@@ -2928,7 +3083,9 @@
     $("#gl-q").addEventListener("input", (e) => { GL.q = e.target.value; GL.show = 50; renderGmList(); });
     $("#gl-todo").addEventListener("change", (e) => { GL.todo = e.target.checked; renderGmList(); });
     $("#rush-theme").addEventListener("change", (e) => { rushTheme = e.target.value; renderPzHub(); });
-    $("#s-sound").addEventListener("change", (e) => { state.settings.sound = e.target.checked; touch(); if (e.target.checked) SND.play("move"); });
+    $("#s-sound").addEventListener("change", (e) => { state.settings.sound = e.target.checked; $("#s-vol").disabled = !e.target.checked; touch(); if (e.target.checked) SND.play("move"); });
+    $("#s-vol").addEventListener("input", (e) => { state.settings.vol = +e.target.value; });
+    $("#s-vol").addEventListener("change", () => { touch(); SND.play("capture"); });
     $("#s-import").addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try {
@@ -2995,6 +3152,13 @@
     PB = new BoardView($("#pboard"), (m) => onPuzzleMove(m));
     LB = new BoardView($("#lboard"), (m) => lpMove(m));
     XB = new BoardView($("#xboard"), (m) => expMove(m));
+    BV.attachNav($("#p-nav")); PB.attachNav($("#pz-nav")); LB.attachNav($("#lp-nav"));
+    // looking back through the moves holds off the automatic jump to the next card or puzzle
+    BV.onNav = () => { if (S && S.kind !== "line") clearTimeout(S.auto); };
+    LB.onNav = () => { if (LP && LP.cur) clearTimeout(LP.cur.auto); };
+    window.addEventListener("resize", fitBoards);
+    if (window.ResizeObserver) new ResizeObserver(fitBoards).observe($("main"));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBoards);
     BIG = (async () => { await loadReviews(); upgradeReviews(); syncMistakes(); render(); await restoreImport(); resumeJob(); })();
     const gEl = $("#rv-graph");
     gEl.addEventListener("pointermove", (e) => {
@@ -3019,7 +3183,8 @@
     }
     window.__gym = { analysis: { state: () => AN, open: openAnalysis, levels: LEVELS }, session: () => S, state: () => state, COURSES: () => COURSES, schedule, cardInfo, dueIds, newIds, analyzeGames, buildReport, repertoireCourse, scoutCourses, startLine, setState: (s) => { state = normalize(s); rebuildCourses(); render(); }, TODAY,
       review: { open: openReview, current: () => RV, saved: () => REV, metasFromPgn, scan: scanGames, job: () => JOB, bookSet },
-      puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats, lp: () => LP, lpStart, rushStart, weakThemes, liToPuzzle } };
+      puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats, lp: () => LP, lpStart, rushStart, weakThemes, liToPuzzle },
+      boards: () => ({ BV, PB, LB, AB, RB }), sound: SND };
   }
   boot();
 }

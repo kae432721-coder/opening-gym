@@ -57,7 +57,7 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 </header>
 
 <style>
-main{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px) 60px}
+main{max-width:1240px;margin:0 auto;padding:clamp(14px,2.2vw,28px) max(4vw,14px) 60px}
 .btn{font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:10px 18px;border-radius:10px;border:2px solid var(--green);background:var(--green);color:light-dark(#fff,#0f1512);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn.ghost{background:transparent;color:var(--green)}.btn.danger{border-color:var(--no);color:var(--no)}.btn.sm{min-height:32px;padding:4px 10px;font-size:14px}
 .btn:disabled{opacity:.5;cursor:default}
@@ -77,7 +77,7 @@ label.chk input{width:22px;height:22px}
 </style>
 
 <style>
-.board{container-type:inline-size;position:relative;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;width:100%;max-width:600px;border-radius:6px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.08),0 14px 30px -18px rgba(0,0,0,.45);user-select:none;touch-action:none;outline:none}
+.board{container-type:inline-size;position:relative;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;width:min(100%,var(--fit,600px));max-width:none;flex:none;border-radius:6px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.08),0 14px 30px -18px rgba(0,0,0,.45);user-select:none;touch-action:none;outline:none}
 .board:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#efd9b5;--dk:#ad7b51}body[data-board=slate]{--lt:#e0e6ea;--dk:#7090a6}
 .sq{position:relative;display:grid;place-items:center}.sq.lt{background:var(--lt)}.sq.dk{background:var(--dk)}
@@ -90,12 +90,26 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .sq.cap::before{content:"";position:absolute;inset:4%;border-radius:50%;border:5px solid rgba(20,30,25,.28);z-index:2}
 .sq i{position:absolute;font-style:normal;font-size:max(9px,2.2cqw);font-weight:700;color:rgba(0,0,0,.45);pointer-events:none}
 .sq.dk i{color:rgba(255,255,255,.8)}.sq i.rk{left:3%;top:2%}.sq i.fl{right:4%;bottom:1%}
-.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",serif;font-size:9.6cqw;line-height:1;position:relative;z-index:1;cursor:default;font-weight:400}
+.pc{position:absolute;inset:0;z-index:1;display:block;background:center/100% 100% no-repeat;cursor:default;filter:drop-shadow(0 .22cqw .18cqw rgba(0,0,0,.22))}
 .board.live .pc{cursor:grab}.board.idle,.board.idle .pc{cursor:pointer}
 .sq.hov{box-shadow:inset 0 0 0 4px rgba(255,255,255,.85)}
-.pc.w{color:#fbfbf8;-webkit-text-stroke:1.4px #22201c;text-shadow:0 2px 2px rgba(0,0,0,.25)}
-.pc.b{color:#1d1f1e;-webkit-text-stroke:.6px rgba(255,255,255,.35);text-shadow:0 2px 2px rgba(0,0,0,.25)}
-.dragpc{position:fixed;z-index:50;pointer-events:none;display:grid;place-items:center;font-size:40px;cursor:grabbing}
+.dragpc{position:fixed;inset:auto;z-index:50;pointer-events:none;cursor:grabbing;filter:drop-shadow(0 6px 6px rgba(0,0,0,.3));transform:scale(1.06)}
+#tboard{max-width:480px}
+.board.past{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 70%,transparent),0 14px 30px -18px rgba(0,0,0,.45)}
+@supports (width:round(down,100%,8px)){.board{width:round(down,min(100%,var(--fit,600px)),8px)}.board.mini-b{width:round(down,100%,8px)}}
+/* Piece set: cburnett by Colin M.L. Burnett, as packaged in lichess chessground (GPL-3.0-or-later) */
+.wK{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjZNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTIyLjUgMjVzNC41LTcuNSAzLTEwLjVjMCAwLTEtMi41LTMtMi41cy0zIDIuNS0zIDIuNWMtMS41IDMgMyAxMC41IDMgMTAuNSIgZmlsbD0iI2ZmZiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTEuNSAzN2M1LjUgMy41IDE1LjUgMy41IDIxIDB2LTdzOS00LjUgNi0xMC41Yy00LTYuNS0xMy41LTMuNS0xNiA0VjI3di0zLjVjLTMuNS03LjUtMTMtMTAuNS0xNi00LTMgNiA1IDEwIDUgMTBWMzd6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTExLjUgMzBjNS41LTMgMTUuNS0zIDIxIDBtLTIxIDMuNWM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwIi8+PC9nPjwvc3ZnPg==)}
+.wQ{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik04IDEyYTIgMiAwIDEgMS00IDAgMiAyIDAgMSAxIDQgMHptMTYuNS00LjVhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwek00MSAxMmEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTE2IDguNWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTMzIDlhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAweiIvPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi0xMi03IDExVjExbC01LjUgMTMuNS0zLTE1LTMgMTUtNS41LTE0VjI1TDcgMTRsMiAxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTkgMjZjMCAyIDEuNSAyIDIuNSA0IDEgMS41IDEgMSAuNSAzLjUtMS41IDEtMS41IDIuNS0xLjUgMi41LTEuNSAxLjUuNSAyLjUuNSAyLjUgNi41IDEgMTYuNSAxIDIzIDAgMCAwIDEuNS0xIDAtMi41IDAgMCAuNS0xLjUtMS0yLjUtLjUtMi41LS41LTIgLjUtMy41IDEtMiAyLjUtMiAyLjUtNC04LjUtMS41LTE4LjUtMS41LTI3IDB6IiBzdHJva2UtbGluZWNhcD0iYnV0dCIvPjxwYXRoIGQ9Ik0xMS41IDMwYzMuNS0xIDE4LjUtMSAyMiAwTTEyIDMzLjVjNi0xIDE1LTEgMjEgMCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4=)}
+.wR{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy0zdi00aDIxdjRIMTJ6bS0xLTIyVjloNHYyaDVWOWg1djJoNVY5aDR2NSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMzQgMTRsLTMgM0gxNGwtMy0zIi8+PHBhdGggZD0iTTMxIDE3djEyLjVIMTRWMTciIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMxIDI5LjVsMS41IDIuNWgtMjBsMS41LTIuNSIvPjxwYXRoIGQ9Ik0xMSAxNGgyMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=)}
+.wB{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiNmZmYiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PC9nPjwvc3ZnPg==)}
+.wN{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjMDAwIi8+PC9nPjwvc3ZnPg==)}
+.wP{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==)}
+.bK{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41IiBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjxwYXRoIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMFYzN3oiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMyIDI5LjVzOC41LTQgNi4wMy05LjY1QzM0LjE1IDE0IDI1IDE4IDIyLjUgMjQuNWwuMDEgMi4xLS4wMS0yLjFDMjAgMTggOS45MDYgMTQgNi45OTcgMTkuODVjLTIuNDk3IDUuNjUgNC44NTMgOSA0Ljg1MyA5IiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiIHN0cm9rZT0iI2VjZWNlYyIvPjwvZz48L3N2Zz4=)}
+.bQ{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIHN0cm9rZT0ibm9uZSI+PGNpcmNsZSBjeD0iNiIgY3k9IjEyIiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMjIuNSIgY3k9IjgiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzMSIgY3k9IjkiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjEyIiByPSIyLjc1Ii8+PC9nPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi41LTEyLjVMMzEgMjVsLS4zLTE0LjEtNS4yIDEzLjYtMy0xNC41LTMgMTQuNS01LjItMTMuNkwxNCAyNSA2LjUgMTMuNSA5IDI2eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNOSAyNmMwIDIgMS41IDIgMi41IDQgMSAxLjUgMSAxIC41IDMuNS0xLjUgMS0xLjUgMi41LTEuNSAyLjUtMS41IDEuNS41IDIuNS41IDIuNSA2LjUgMSAxNi41IDEgMjMgMCAwIDAgMS41LTEgMC0yLjUgMCAwIC41LTEuNS0xLTIuNS0uNS0yLjUtLjUtMiAuNS0zLjUgMS0yIDIuNS0yIDIuNS00LTguNS0xLjUtMTguNS0xLjUtMjcgMHoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTExIDM4LjVhMzUgMzUgMSAwIDAgMjMgMCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMTEgMjlhMzUgMzUgMSAwIDEgMjMgMG0tMjEuNSAyLjVoMjBtLTIxIDNhMzUgMzUgMSAwIDAgMjIgMG0tMjMgM2EzNSAzNSAxIDAgMCAyNCAwIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiLz48L2c+PC9zdmc+)}
+.bR{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy41LTdsMS41LTIuNWgxN2wxLjUgMi41aC0yMHptLS41IDR2LTRoMjF2NEgxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTE0IDI5LjV2LTEzaDE3djEzSDE0eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTQgMTYuNUwxMSAxNGgyM2wtMyAyLjVIMTR6TTExIDE0VjloNHYyaDVWOWg1djJoNVY5aDR2NUgxMXoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTEyIDM1LjVoMjFtLTIwLTRoMTltLTE4LTJoMTdtLTE3LTEzaDE3TTExIDE0aDIzIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=)}
+.bB{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48L2c+PC9zdmc+)}
+.bN{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iIzAwMCIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjZWNlY2VjIiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMjQuNTUgMTAuNGwtLjQ1IDEuNDUuNS4xNWMzLjE1IDEgNS42NSAyLjQ5IDcuOSA2Ljc1UzM1Ljc1IDI5LjA2IDM1LjI1IDM5bC0uMDUuNWgyLjI1bC4wNS0uNWMuNS0xMC4wNi0uODgtMTYuODUtMy4yNS0yMS4zNC0yLjM3LTQuNDktNS43OS02LjY0LTkuMTktNy4xNmwtLjUxLS4xeiIgZmlsbD0iI2VjZWNlYyIgc3Ryb2tlPSJub25lIi8+PC9nPjwvc3ZnPg==)}
+.bP{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==)}
 .arrow{position:absolute;inset:0;width:100%;height:100%;color:rgba(224,85,45,.85);pointer-events:none;z-index:3}
 .board.ok{animation:okp .5s}.board.no{animation:shake .35s}
 @keyframes okp{0%{box-shadow:0 0 0 0 rgba(47,158,100,.7)}100%{box-shadow:0 0 0 14px rgba(47,158,100,0)}}
@@ -178,7 +192,8 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 <!-- ONE COURSE -->
 <style>
 .crumb{font-size:14px}
-.study{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);margin-top:12px}
+#co-head h2{font-size:clamp(24px,2.6vw,34px);margin:.1em 0 .3em}#co-head>p{margin:.3em 0}
+.study{display:grid;grid-template-columns:minmax(0,var(--fit,600px)) minmax(280px,1fr);gap:clamp(18px,3vw,36px);margin-top:12px}
 .lines{list-style:none;padding:0;margin:0;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .ln{width:100%;text-align:left;font:inherit;background:var(--panel);border:0;border-bottom:1px solid var(--line);padding:10px 14px;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;min-height:44px}
 .ln small{color:var(--mute);font-size:13px}.ln.cur{background:var(--soft);box-shadow:inset 4px 0 0 var(--accent)}
@@ -186,20 +201,21 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .moves .mv{font:inherit;border:0;background:transparent;color:var(--ink);padding:2px 5px;border-radius:6px;cursor:pointer;min-height:32px}
 .moves .mv.mine{font-weight:700}.moves .mv.cur{background:var(--accent);color:#fff}
 .comment{min-height:3.2em;padding:12px 14px;background:var(--soft);border-radius:12px;margin:10px 0}
-.stepper{display:flex;gap:8px;align-items:center}
+.stepper{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn.ic{min-width:52px;padding-inline:12px;display:inline-grid;place-items:center}.btn.ic svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
 @media(max-width:860px){.study{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-course" class="view" hidden>
   <p id="co-missing" class="empty" hidden>Course not found. <a href="#courses">All courses</a></p>
   <div id="co-body">
-    <div id="co-head"></div>
     <div class="study">
       <div>
         <div id="cboard" class="board" aria-label="Study board"></div>
-        <div class="row stepper"><button class="btn ghost" data-act="step" data-d="-99" aria-label="Start of line">|&lt;</button><button class="btn ghost" data-act="step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="step" data-d="1" aria-label="Next move">Next &gt;</button><span class="small" id="co-step"></span></div>
+        <div class="row stepper"><button class="btn ghost ic" data-act="step" data-d="-99" aria-label="Start of line" title="Start of line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><span class="small" id="co-step"></span></div>
         <p class="small">Play the next move of the line yourself on the board, or move something else to explore your own idea.</p>
       </div>
       <div>
+        <div id="co-head"></div>
         <h3 id="co-title"></h3>
         <div class="moves" id="co-moves"></div>
         <p class="comment" id="co-comment"></p>
@@ -214,7 +230,14 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 
 <!-- PRACTICE -->
 <style>
-.play{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+.play{display:grid;grid-template-columns:minmax(0,var(--fit,600px)) minmax(320px,1fr);gap:clamp(16px,2.4vw,30px);align-items:start;justify-content:start}
+.side{align-self:stretch;display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.side>*{margin-top:0}.side .crumb{margin:0 0 8px}.side-title{font-size:clamp(20px,2vw,24px);margin:0 0 6px;line-height:1.2}
+.bnav{margin-top:auto;padding-top:14px;display:grid;grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;gap:6px;align-items:center}
+.bnav button{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
+.bnav button:hover:not(:disabled){border-color:var(--green)}.bnav button:disabled{opacity:.35;cursor:default}
+.bnav svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.bnav-at{text-align:center;font-size:13px;color:var(--mute);line-height:1.2}
 #p-side .ctx{font-size:14px;color:var(--mute);font-weight:600}
 #p-side .who{font-size:22px;font-weight:800;margin:.2em 0}
 .tag-new{font-size:12px;font-weight:700;background:var(--accent);color:#fff;padding:2px 8px;border-radius:10px;vertical-align:middle}
@@ -224,13 +247,16 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .fb .why{font-size:15px;margin-top:6px}
 .coach{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;font-size:15px}
 .coach::after{content:"AI explanation - may contain mistakes.";display:block;font-size:12px;color:var(--mute);margin-top:6px}
-@media(max-width:860px){.play{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.play{grid-template-columns:minmax(0,1fr)}.play>.board{justify-self:center}.side{align-self:auto}.side .bnav{order:-1;margin:0 0 10px;padding-top:0}}
 </style>
 <section id="v-practice" class="view" hidden>
-  <h2 id="p-title">Practice</h2>
   <div class="play">
-    <div id="board" class="board" tabindex="0" aria-label="Practice board: drag or click a piece, then its square. Arrow keys and Enter also work."></div>
-    <div id="p-side" aria-live="polite"></div>
+    <div id="board" class="board" tabindex="0" aria-label="Practice board: drag or click a piece, then its square. Left and right arrows step through the moves so far. Tab to the board to move pieces with the keyboard."></div>
+    <div class="side">
+      <h2 id="p-title" class="side-title">Practice</h2>
+      <div id="p-side" aria-live="polite"></div>
+      <div class="bnav" id="p-nav" role="group" aria-label="Moves so far"></div>
+    </div>
   </div>
 </section>
 
@@ -285,7 +311,7 @@ progress{width:100%;height:10px}
     <p class="small">Every position from your own games, move by move: how often you got there and how you scored. Click a move, or play it on the board.</p>
     <div class="seg" id="xp-col" role="group" aria-label="Your colour"><button data-act="xp-col" data-v="w">As White</button><button data-act="xp-col" data-v="b">As Black</button></div>
     <div class="xp">
-      <div><div id="xboard" class="board" tabindex="0" aria-label="Opening explorer board"></div><div class="row"><button class="btn ghost sm" data-act="xp-back">&lt; Back</button><button class="btn ghost sm" data-act="xp-reset">Start</button><button class="btn ghost sm" data-act="xp-analyse">Analysis board</button></div></div>
+      <div data-nofit><div id="xboard" class="board" tabindex="0" aria-label="Opening explorer board"></div><div class="row"><button class="btn ghost sm" data-act="xp-back">&lt; Back</button><button class="btn ghost sm" data-act="xp-reset">Start</button><button class="btn ghost sm" data-act="xp-analyse">Analysis board</button></div></div>
       <div><p class="mv" id="xp-path"></p><p class="small" id="xp-sum"></p><div class="xrow" style="cursor:default;font-size:13px;color:var(--mute)"><span>Move</span><span class="nm">Games</span><span>Won / drawn / lost</span><span class="sc">Score</span></div><ul class="xrows" id="xp-rows"></ul></div>
     </div>
   </section>
@@ -321,10 +347,10 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .mom:hover{background:var(--soft)}.mom small{color:var(--mute)}.mom .mt{font-size:14px;color:var(--mute)}
 #rv-filt button small{font-weight:700;margin-left:6px;color:inherit;opacity:.75}
 .lnk{font:inherit;color:var(--green);background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline}
-.rvw{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start}
-.rv-title{font-size:clamp(22px,3vw,32px)}.rv-title .vs{font-weight:400;color:var(--mute);font-size:.7em}
+.rvw{display:grid;grid-template-columns:minmax(0,calc(var(--fit,600px) + 32px)) minmax(300px,1fr);gap:clamp(18px,3vw,36px);align-items:start}
+#rv-head .crumb{margin:0 0 4px}#rv-head>p{margin:.25em 0}.rv-title{font-size:clamp(20px,2.2vw,26px);margin:0 0 .2em;line-height:1.25}.rv-title .vs{font-weight:400;color:var(--mute);font-size:.7em}
 .you{font-size:12px;font-weight:700;background:var(--accent);color:#fff;padding:2px 7px;border-radius:10px;vertical-align:middle}
-.rv-boardwrap{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;max-width:640px}
+.rv-boardwrap{display:grid;grid-template-columns:24px minmax(0,var(--fit,600px));gap:8px;justify-content:start}
 .evalbar{position:relative;background:#3d3e3a;border-radius:5px;overflow:hidden;min-height:100%;box-shadow:0 0 0 1px #3d3e3a}
 .evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f3f2ec;transition:height .35s ease}
 .evalbar.flip i{top:0;bottom:auto}
@@ -359,7 +385,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .rv-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
 .rep-coach{display:flex;gap:12px;align-items:flex-start;background:var(--soft);border-radius:14px;padding:12px 14px;margin:12px 0}
 .rep-coach p{margin:0;font-size:15.5px}
-.coach-av{flex:none;width:42px;height:42px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font:24px/1 "Noto Sans Symbols 2",serif}
+.coach-av{flex:none;position:relative;width:42px;height:42px;border-radius:50%;background:var(--green)}.coach-av .pc{inset:5px;filter:none}
 .rep-ct{width:100%;margin:12px 0;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;background:var(--panel)}
 .rep-ct th{text-align:center;font-size:13px;padding:8px;background:var(--soft)}
 .rep-ct td{border-bottom:1px solid var(--line);padding:6px 10px}.rep-ct tr:last-child td{border-bottom:0}
@@ -417,14 +443,14 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
     <div class="panel"><h3>Reviewed games</h3><div id="rv-list"></div></div>
   </div>
   <div id="rv-game" hidden>
-    <div id="rv-head"></div>
     <div class="rvw">
       <div>
         <div class="rv-boardwrap"><div class="evalbar" id="rv-bar" hidden><i></i><span></span></div><div id="rboard" class="board" tabindex="0" aria-label="Review board"></div></div>
-        <div class="row stepper"><button class="btn ghost" data-act="rv-step" data-d="-9999" aria-label="Start of game">|&lt;</button><button class="btn ghost" data-act="rv-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="rv-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="rv-step" data-d="9999" aria-label="End of game">&gt;|</button><button class="btn ghost" data-act="rv-flip">Flip</button><button class="btn ghost" data-act="rv-analyse">Analyse</button></div>
+        <div class="row stepper"><button class="btn ghost ic" data-act="rv-step" data-d="-9999" aria-label="Start of game" title="Start of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="rv-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="rv-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost ic" data-act="rv-step" data-d="9999" aria-label="End of game" title="End of game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="rv-flip">Flip</button><button class="btn ghost" data-act="rv-analyse">Analyse</button></div>
         <p class="small">Move pieces on the board to try your own ideas; the engine tells you how they do.</p>
       </div>
       <div>
+        <div id="rv-head"></div>
         <div id="rv-status" aria-live="polite"></div>
         <div class="rv-tabs" id="rv-tabs" role="tablist" hidden><button data-act="rv-tab" data-t="report" role="tab">Game report</button><button data-act="rv-tab" data-t="moves" role="tab">Move by move</button></div>
         <div id="rv-graph"></div>
@@ -452,7 +478,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .fame{margin:0;background:var(--soft);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .fame-b{border:0;padding:0;background:none;cursor:pointer;display:block;width:100%;border-radius:6px}
 .fame figcaption{display:flex;flex-direction:column;gap:4px;font-size:15px}.fame figcaption small{color:var(--mute)}.fame .row{margin:4px 0 0}
-.mini-b{max-width:none;box-shadow:none;pointer-events:none}.mini-b .pc{cursor:default}.mini-b .pc.w{-webkit-text-stroke:.7px #22201c}.mini-b .pc.b{-webkit-text-stroke:0}
+.board.mini-b{width:100%;box-shadow:none;pointer-events:none}.mini-b .pc{cursor:default;filter:none}
 .dl{font-weight:800;padding:1px 7px;border-radius:8px}.dl.up{background:color-mix(in srgb,var(--ok) 20%,var(--panel));color:var(--ok)}.dl.dn{background:color-mix(in srgb,var(--no) 16%,var(--panel));color:var(--no)}
 @media(pointer:coarse){.rc-tip{display:none}}
 #pz-side .ctx{font-size:14px;color:var(--mute);font-weight:600}#pz-side .who{font-size:22px;font-weight:800;margin:.2em 0}
@@ -460,9 +486,9 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .pz-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
 .pz-rbox{display:flex;flex-direction:column;align-items:flex-end;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 18px;min-width:170px}
 .pz-rbox b{font-size:40px;font-weight:800;line-height:1}.pz-rbox small{color:var(--mute)}
-.rush-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 14px;max-width:760px}
-.rush-top>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;display:flex;flex-direction:column}
-.rush-top small{color:var(--mute);font-size:12px}.rush-top b{font-size:30px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.rush-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.rush-top>div{background:var(--soft);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;min-width:0}
+.rush-top small{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rush-top b{font-size:26px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
 .rush-top b.low{color:var(--no)}.rush-top .dl{align-self:flex-start;margin-top:2px}
 .strikes{display:flex;gap:6px}.strikes i{font-style:normal;color:var(--line)}.strikes i.on{color:var(--no)}
 .rush-res{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}.rush-res span{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;font-size:14px;font-weight:800;color:#fff}
@@ -523,19 +549,25 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
     </div>
   </div>
   <div id="pz-play" hidden>
-    <p class="crumb"><a href="#puzzles" data-act="pz-hub">All puzzles</a></p>
-    <h2 id="pz-title">Puzzles</h2>
     <div class="play">
-      <div id="pboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Right-click to mark squares."></div>
-      <div id="pz-side" aria-live="polite"></div>
+      <div id="pboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Right-click to mark squares. Left and right arrows step through the moves."></div>
+      <div class="side">
+        <p class="crumb"><a href="#puzzles" data-act="pz-hub">&larr; All puzzles</a></p>
+        <h2 id="pz-title" class="side-title">Puzzles</h2>
+        <div id="pz-side" aria-live="polite"></div>
+        <div class="bnav" id="pz-nav" role="group" aria-label="Puzzle moves"></div>
+      </div>
     </div>
   </div>
   <div id="lp-play" hidden>
-    <p class="crumb"><a href="#puzzles" data-act="lp-hub">All puzzles</a></p>
-    <div id="lp-top"></div>
     <div class="play">
-      <div id="lboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square."></div>
-      <div id="lp-side" aria-live="polite"></div>
+      <div id="lboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Left and right arrows step through the moves."></div>
+      <div class="side">
+        <p class="crumb"><a href="#puzzles" data-act="lp-hub">&larr; All puzzles</a></p>
+        <div id="lp-top"></div>
+        <div id="lp-side" aria-live="polite"></div>
+        <div class="bnav" id="lp-nav" role="group" aria-label="Puzzle moves"></div>
+      </div>
     </div>
   </div>
 </section>
@@ -551,14 +583,13 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 #an-side .ctx{font-size:15px;font-weight:700;color:var(--green);margin-top:10px}
 </style>
 <section id="v-analysis" class="view" hidden>
-  <h2>Analysis board</h2>
   <div class="rvw">
     <div>
       <div class="rv-boardwrap"><div class="evalbar" id="an-bar" hidden><i></i><span></span></div><div id="aboard" class="board" tabindex="0" aria-label="Analysis board: drag or click pieces for either side. Arrow keys step through the moves."></div></div>
-      <div class="row stepper"><button class="btn ghost" data-act="an-step" data-d="-9999" aria-label="Start">|&lt;</button><button class="btn ghost" data-act="an-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="an-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="an-step" data-d="9999" aria-label="End">&gt;|</button><button class="btn ghost" data-act="an-flip">Flip</button></div>
+      <div class="row stepper"><button class="btn ghost ic" data-act="an-step" data-d="-9999" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg></button><button class="btn ghost ic" data-act="an-step" data-d="-1" aria-label="Previous move" title="Previous move (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button class="btn ic" data-act="an-step" data-d="1" aria-label="Next move" title="Next move (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button class="btn ghost ic" data-act="an-step" data-d="9999" aria-label="End" title="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM18 5v14"/></svg></button><button class="btn ghost" data-act="an-flip">Flip</button></div>
       <p class="small rc-tip">Right-click squares to mark them, or right-drag to draw arrows.</p>
     </div>
-    <div id="an-side" aria-live="polite"></div>
+    <div><h2 class="side-title">Analysis board</h2><div id="an-side" aria-live="polite"></div></div>
   </div>
 </section>
 
@@ -591,6 +622,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .prefs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
 .prefs label.num{display:grid;gap:4px;margin:8px 0}
 #s-theme{display:flex;gap:8px;flex-wrap:wrap}
+.vol{display:flex;align-items:center;gap:10px;margin:4px 0 8px}.vol input{width:min(240px,60vw);accent-color:var(--green);min-height:32px}
 #s-theme button{font:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:flex;gap:8px;align-items:center}
 #s-theme button[aria-pressed=true]{border-color:var(--accent)}
 #s-theme button i{display:inline-block;width:18px;height:18px;border-radius:4px}
@@ -607,6 +639,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
     <div class="panel"><h3>Board</h3>
       <label class="chk"><input type="checkbox" id="s-coords"> Show coordinates</label>
       <label class="chk"><input type="checkbox" id="s-sound"> Move sounds</label>
+      <label class="vol" for="s-vol">Volume <input type="range" id="s-vol" min="0" max="1" step="0.05"></label>
       <div id="s-theme"><button data-act="theme" data-t="green"><i style="background:#5f8f6f"></i>Tournament</button><button data-act="theme" data-t="walnut"><i style="background:#ad7b51"></i>Walnut</button><button data-act="theme" data-t="slate"><i style="background:#7090a6"></i>Slate</button></div>
     </div>
     <div class="panel"><h3>Your data</h3>
@@ -641,20 +674,20 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 .modal>div{background:var(--panel);border-radius:14px;padding:22px;max-width:420px;width:100%}
 #promo{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;z-index:70;display:flex;gap:6px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 #promo[hidden]{display:none}
-#promo button{font-size:40px;width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--lt);cursor:pointer}
+#promo button{position:relative;width:64px;height:64px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--lt);cursor:pointer}#promo button:hover,#promo button:focus-visible{background:var(--dk)}#promo .pc{inset:4px;cursor:pointer}
 </style>
-<footer class="foot"><span><span id="sync">Saved in this browser</span> - <button class="lnk" data-act="keys">Keyboard shortcuts (?)</button></span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>).</span></footer>
+<footer class="foot"><span><span id="sync">Saved in this browser</span> - <button class="lnk" data-act="keys">Keyboard shortcuts (?)</button></span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>). Pieces: cburnett set by Colin M.L. Burnett, from <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noopener">Lichess chessground</a> (GPL-3.0-or-later).</span></footer>
 <div id="toast" role="status" hidden></div>
 <div id="keys-help" class="modal" hidden><div role="dialog" aria-modal="true" aria-labelledby="keys-h"><h3 id="keys-h">Keyboard and mouse</h3>
-  <ul class="plain small"><li><b>Left / Right arrows</b>: step back and forward through moves (courses, review, analysis)</li><li><b>Home / End</b>: jump to the start or end of a game</li><li><b>Enter</b>: next card or puzzle</li><li><b>Arrow keys + Enter</b> on a focused board: pick a piece and its square</li><li><b>Esc</b>: drop the selected piece</li><li><b>Right-click</b> a square to mark it; <b>right-drag</b> to draw an arrow; left-click clears them</li><li><b>?</b>: show this help</li></ul>
+  <ul class="plain small"><li><b>Left / Right arrows</b>: step back and forward through moves (courses, review, analysis, puzzles, practice)</li><li><b>Home / End</b>: jump to the start or end of a game</li><li><b>Enter</b>: next card or puzzle</li><li><b>Tab</b> to a board, then <b>arrow keys + Enter</b>: pick a piece and its square without a mouse</li><li><b>Esc</b>: drop the selected piece</li><li><b>Right-click</b> a square to mark it; <b>right-drag</b> to draw an arrow; left-click clears them</li><li><b>?</b>: show this help</li></ul>
   <div class="row"><button class="btn" id="keys-close" data-act="keys-close">Close</button></div></div></div>
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261207b"></script>
-<script src="names.js?v=20261207b"></script>
-<script src="courses.js?v=20261207b"></script>
-<script src="review.js?v=20261207b"></script>
-<script src="app.js?v=20261207b"></script>
+<script src="engine.js?v=20261207c"></script>
+<script src="names.js?v=20261207c"></script>
+<script src="courses.js?v=20261207c"></script>
+<script src="review.js?v=20261207c"></script>
+<script src="app.js?v=20261207c"></script>
 </body>
 </html>
