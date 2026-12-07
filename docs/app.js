@@ -202,8 +202,8 @@
 
   /* ------------------------------------------------------------ board view */
   class BoardView {
-    constructor(el, onMove) {
-      this.el = el; this.onMove = onMove; this.board = new E.Board(); this.orient = "w";
+    constructor(el, onMove, opts) {
+      this.el = el; this.onMove = onMove; this.board = new E.Board(); this.orient = "w"; this.onIdle = (opts && opts.onIdle) || null; this.hov = -1;
       this.sel = -1; this.marks = {}; this.interactive = false; this.drag = null;
       this.ua = { marks: new Set(), arrows: [] }; this.rfrom = null; this.anim = null;
       el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -242,6 +242,8 @@
         cells.push(`<div class="${cls.join(" ")}" data-sq="${sq}" aria-label="${E.sqName(sq)}${p ? " " + p : ""}">${piece}${coord}${badge}</div>`);
       }
       this.el.innerHTML = cells.join("") + this.arrowSvg();
+      this.el.classList.toggle("live", !!this.interactive);
+      this.el.classList.toggle("idle", !this.interactive && !!this.onIdle);
       if (this.anim) { const [f, t] = this.anim; this.anim = null; this.slide(f, t); }
     }
     // slide the piece that just moved from its old square (and the rook when castling)
@@ -280,7 +282,8 @@
       const c = e.target.closest(".sq"); if (!c) return;
       if (e.button === 2) { this.rfrom = +c.dataset.sq; return; }
       if (e.button === 0 && (this.ua.marks.size || this.ua.arrows.length)) { this.ua = { marks: new Set(), arrows: [] }; this.render(); }
-      if (!this.interactive || e.button !== 0) return;
+      if (e.button !== 0) return;
+      if (!this.interactive) { if (this.onIdle) this.onIdle(); return; }
       const sq = +c.dataset.sq;
       if (this.sel >= 0 && sq !== this.sel && !this.own(sq)) { this.tryMove(this.sel, sq); return; }
       if (this.own(sq)) {
@@ -292,7 +295,8 @@
           const size = this.el.getBoundingClientRect().width / 8;
           ghost.style.width = ghost.style.height = size + "px"; ghost.style.fontSize = (size * 0.78) + "px";
           document.body.appendChild(ghost);
-          this.drag = { from: sq, ghost, x: e.clientX, y: e.clientY, moved: false, size };
+          try { this.el.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+          this.drag = { from: sq, ghost, x: e.clientX, y: e.clientY, moved: false, size, id: e.pointerId };
           this.placeGhost(e);
         }
       } else if (this.sel >= 0) { this.sel = -1; this.render(); }
@@ -305,6 +309,14 @@
         const src = this.el.querySelector(`[data-sq="${this.drag.from}"] .pc`); if (src) src.style.opacity = ".25";
       }
       this.placeGhost(e);
+      if (this.drag.moved) {
+        const sq = this.sqFromEvent(e);
+        if (sq !== this.hov) {
+          const old = this.el.querySelector(".sq.hov"); if (old) old.classList.remove("hov");
+          const c = sq >= 0 ? this.el.querySelector(`[data-sq="${sq}"]`) : null; if (c) c.classList.add("hov");
+          this.hov = sq;
+        }
+      }
     }
     up(e) {
       if (e.button === 2 && this.rfrom != null) {
@@ -315,7 +327,8 @@
         this.render(); return;
       }
       if (!this.drag) return;
-      const d = this.drag; this.drag = null; d.ghost.remove();
+      const d = this.drag; this.drag = null; d.ghost.remove(); this.hov = -1;
+      try { this.el.releasePointerCapture(d.id); } catch (err) { /* already released */ }
       const to = this.sqFromEvent(e);
       if (d.moved && to >= 0 && to !== d.from) { this.dragged = true; this.tryMove(d.from, to); this.dragged = false; }
       else this.render();
@@ -773,18 +786,48 @@
   let POOL = null, PROBE = null, RB = null;
   let rvFilter = "blunder";
 
-  function loadReviews() {
-    try { const o = JSON.parse(localStorage.getItem(REV_KEY) || "null"); if (o && Array.isArray(o.list)) REV = o; } catch (e) { /* none yet */ }
-  }
-  function saveReviews() {
+  // big data (reviews, imported games) lives in IndexedDB; localStorage only as a fallback
+  const IDB = {
+    p: null,
+    open() {
+      if (this.p) return this.p;
+      this.p = new Promise((res) => {
+        try {
+          const r = indexedDB.open("opening-gym", 1);
+          r.onupgradeneeded = () => r.result.createObjectStore("kv");
+          r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null);
+        } catch (e) { res(null); }
+      });
+      return this.p;
+    },
+    async get(k) {
+      const db = await this.open();
+      if (!db) { try { return JSON.parse(localStorage.getItem("og-" + k) || "null"); } catch (e) { return null; } }
+      return new Promise((res) => { try { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => res(null); } catch (e) { res(null); } });
+    },
+    async set(k, v) {
+      const db = await this.open();
+      if (!db) { try { localStorage.setItem("og-" + k, JSON.stringify(v)); } catch (e) { /* full */ } return false; }
+      return new Promise((res) => { try { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); } catch (e) { res(false); } });
+    },
+  };
+  let REV_T = null;
+  function saveReviews(now) {
     REV.list.sort((a, b) => b.when - a.when);
-    REV.list = REV.list.slice(0, 400);
-    REV.list.forEach((g, i) => { if (i >= 40) delete g.ev; });
-    for (let t = 0; t < 6; t++) {
-      try { localStorage.setItem(REV_KEY, JSON.stringify(REV)); break; }
-      catch (e) { const withEv = REV.list.filter((g) => g.ev); if (!withEv.length) break; withEv.slice(Math.floor(withEv.length / 2)).forEach((g) => delete g.ev); }
-    }
+    REV.list = REV.list.slice(0, 5000);
+    REV.list.forEach((g, i) => { if (i >= 60) delete g.ev; });
+    clearTimeout(REV_T);
+    if (now) IDB.set("reviews", REV); else REV_T = setTimeout(() => { REV_T = null; IDB.set("reviews", REV); }, 900);
     if (store.revRef) { clearTimeout(store.revTimer); store.revTimer = setTimeout(flushReviews, 2500); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && REV_T) saveReviews(true); });
+  async function loadReviews() {
+    let r = await IDB.get("reviews");
+    if (!r) {
+      try { r = JSON.parse(localStorage.getItem(REV_KEY) || "null"); } catch (e) { r = null; }
+      if (r) { await IDB.set("reviews", r); try { localStorage.removeItem(REV_KEY); } catch (e) { /* ok */ } }
+    }
+    if (r && Array.isArray(r.list)) { const extra = REV.list.filter((g) => !r.list.some((x) => x.id === g.id)); REV = r; if (extra.length) REV.list.push(...extra); }
   }
   const stripEv = (g) => { const c = Object.assign({}, g); delete c.ev; return c; };
   async function flushReviews() {
@@ -792,6 +835,7 @@
     try { await store.revRef.set({ v: 1, list: REV.list.slice(0, 150).map(stripEv) }); } catch (e) { /* stays in this browser */ }
   }
   async function connectReviews(db, uid) {
+    await BIG;
     try {
       const ref = db.doc("data/users/" + uid + "/reviews");
       const snap = await Promise.race([ref.get(), new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 10000))]);
@@ -853,7 +897,7 @@
 
   function metaFromImport(g) {
     return { sans: g.sans, white: g.white, black: g.black, wr: g.color === "w" ? g.r : g.or, br: g.color === "w" ? g.or : g.r, result: g.result, date: g.date,
-      time: g.time, speed: g.speed, opening: g.op, link: g.link, me: g.color, clk: g.clk, tc: g.tc };
+      time: g.time, speed: g.speed, opening: g.op, link: g.link, me: g.color, clk: g.clk, tc: g.tc, how: g.how };
   }
   function metasFromPgn(text, wanted) {
     const want = String(wanted || "").trim().toLowerCase(), out = [];
@@ -879,27 +923,31 @@
     const id = meta.id || gameId(meta), saved = findReview(id);
     const rp = RVW.replay(meta.sans);
     if (!rp.moves.length) { toast("Couldn't read the moves of that game."); return; }
-    if (JOB && JOB.kind === "scan") { cancelJob(); toast("Scan paused - open Review to start it again."); }
+
     const m = Object.assign({}, saved ? stripEv(saved) : {}, meta, { id });
     if (saved && !meta.me && saved.me) m.me = saved.me;
-    RV = { id, meta: m, rp, ev: null, rv: null, desc: [], ply: k != null ? clamp(k + 1, 0, rp.moves.length) : 0, flip: false, view: "move", retry: false };
+    RV = { id, meta: m, rp, ev: null, rv: null, desc: [], ply: k != null ? clamp(k + 1, 0, rp.moves.length) : 0, flip: false, view: "move", retry: false, tab: k != null ? "moves" : "report" };
     if (saved && saved.ev && saved.ev.length === rp.moves.length) { RV.ev = saved.ev; finishReview(RV, false); }
     else startAnalysis(RV);
     go("review");
   }
   async function startAnalysis(R) {
     if (JOB && JOB.kind === "review" && JOB.R === R) return;
+    if (JOB && JOB.kind === "all") RESUME_ALL = true;
     cancelJob();
     const job = JOB = { kind: "review", R };
     R.running = true; R.prog = 0; R.error = null; R.ev = null; R.rv = null; R.desc = [];
+    jobUi();
     if (RV === R && route === "review") renderReview();
     try {
-      const ev = await RVW.analyseGame(R.rp, pool(), strength(), (p) => { R.prog = p; if (RV === R) rvProgress(); });
+      const ev = await RVW.analyseGame(R.rp, pool(), strength(), (p) => { R.prog = p; if (RV === R) rvProgress(); jobUi(); });
       if (JOB === job) JOB = null;
       R.running = false;
       if (!ev) { if (RV === R && route === "review") renderReview(); return; }
       R.ev = ev; R.meta.str = strength();
       finishReview(R, true);
+      jobUi();
+      if (RESUME_ALL) { RESUME_ALL = false; setTimeout(() => { if (!JOB) analyseAll({ resume: true, quiet: true }); }, 400); }
     } catch (e) {
       if (JOB === job) JOB = null;
       R.running = false; R.error = (e && e.message) || "The engine stopped.";
@@ -922,7 +970,7 @@
     const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
       time: m.time || "", speed: m.speed || "", opening: m.opening || "", link: m.link || "", me: m.me || null, tc: m.tc || "", clk: m.clk || null,
       sans: R.rp.moves.map((x) => x.san), acc: { w: R.rv.acc.w == null ? null : Math.round(R.rv.acc.w * 10) / 10, b: R.rv.acc.b == null ? null : Math.round(R.rv.acc.b * 10) / 10 },
-      counts: R.rv.counts, moments, ev: R.ev };
+      counts: R.rv.counts, moments, ev: R.ev, how: m.how || "", ph: phaseAcc(R) };
     REV.list = REV.list.filter((x) => x.id !== R.id); REV.list.unshift(g);
     saveReviews(); syncMistakes();
   }
@@ -937,29 +985,70 @@
     touch(); rebuildCourses();
   }
 
-  async function scanGames(n) {
-    if (!lastAnalysis) { toast("Import your games on My games first."); go("games"); return; }
-    const todo = recentImported().map(metaFromImport).filter((m) => !findReview(gameId(m))).slice(0, n);
-    if (!todo.length) { toast("Your latest games are already reviewed."); return; }
+  // review many games one after another, in the background; survives reloads
+  const JOB_KEY = "opening-gym-job-v1";
+  let HUB_T = 0, RESUME_ALL = false;
+  function jobSaved() { try { return JSON.parse(localStorage.getItem(JOB_KEY) || "null"); } catch (e) { return null; } }
+  function jobSave(o) { try { if (o) localStorage.setItem(JOB_KEY, JSON.stringify(o)); else localStorage.removeItem(JOB_KEY); } catch (e) { /* ok */ } }
+  const unreviewed = () => recentImported().map(metaFromImport).filter((m) => !findReview(gameId(m)));
+  function askNotify() { try { if (!window.claude && "Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* no notifications */ } }
+  function notifyDone(text) {
+    try { if (!window.claude && "Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("Opening Gym", { body: text }); } catch (e) { /* ok */ }
+  }
+  async function analyseAll(opts) {
+    opts = opts || {};
+    if (!lastAnalysis) { toast("Get your games on My games first."); go("games"); return; }
+    let todo = unreviewed();
+    if (opts.limit) todo = todo.slice(0, opts.limit);
+    if (!todo.length) { jobSave(null); jobUi(); if (!opts.quiet) toast("Every imported game is already analysed."); return; }
     cancelJob();
-    const job = JOB = { kind: "scan", total: todo.length, done: 0, prog: 0 };
-    renderRvScan();
+    if (!opts.resume) askNotify();
+    const job = JOB = { kind: "all", total: todo.length, done: 0, prog: 0, t0: Date.now(), perGame: null, str: opts.str || strength(), mine: { blunder: 0, brilliant: 0, great: 0 } };
+    if (!opts.limit) jobSave({ kind: "all", str: job.str, paused: false });
+    jobUi();
     for (const meta of todo) {
       if (JOB !== job) return;
+      if (findReview(gameId(meta))) { job.done++; continue; }
       const R = { id: gameId(meta), meta: Object.assign({}, meta), rp: RVW.replay(meta.sans), desc: [] };
       R.meta.id = R.id;
+      if (!R.rp.moves.length) { job.done++; continue; }
+      const g0 = Date.now();
       let ev;
-      try { ev = await RVW.analyseGame(R.rp, pool(), strength(), (p) => { job.prog = p; renderRvScan(); }); }
-      catch (e) { if (JOB === job) JOB = null; resetEngines(); toast((e && e.message) || "The engine stopped."); renderRvScan(); return; }
+      try { ev = await RVW.analyseGame(R.rp, pool(), job.str, (p) => { job.prog = p; jobUi(); }); }
+      catch (e) { if (JOB === job) JOB = null; resetEngines(); toast((e && e.message) || "The engine stopped."); jobUi(); return; }
       if (!ev || JOB !== job) return;
-      R.ev = ev; R.meta.str = strength();
+      R.ev = ev; R.meta.str = job.str;
       finishReview(R, true);
+      const me = R.meta.me; if (me) ["blunder", "brilliant", "great"].forEach((c) => { job.mine[c] += R.rv.counts[me][c]; });
       job.done++; job.prog = 0;
-      if (route === "review" && !RV) renderRvHub();
+      const took = Date.now() - g0; job.perGame = job.perGame == null ? took : job.perGame * 0.8 + took * 0.2;
+      jobUi();
+      if (Date.now() - HUB_T > 2500) { HUB_T = Date.now(); if (route === "review" && !RV) renderRvHub(); else if (route === "puzzles" && !PZ && !LP) renderPuzzles(); else if (route === "games") renderGames(); }
     }
-    if (JOB === job) JOB = null;
-    toast(`Scanned ${todo.length} game${todo.length === 1 ? "" : "s"}`);
-    if (route === "review" && !RV) renderRvHub();
+    if (JOB !== job) return;
+    JOB = null; if (!opts.limit) jobSave(null);
+    const msg = `Analysed ${job.total} game${job.total === 1 ? "" : "s"}: ${job.mine.brilliant + job.mine.great} great or brilliant moves and ${job.mine.blunder} blunders by you.`;
+    jobUi(); toast(msg); notifyDone(msg); saveReviews(true);
+    if (route === "review" && !RV) renderRvHub(); else if (route === "puzzles") renderPuzzles();
+  }
+  const scanGames = (n) => analyseAll({ limit: n });
+  function pauseAll() { if (JOB && JOB.kind === "all") { cancelJob(); const s2 = jobSaved(); if (s2) jobSave(Object.assign(s2, { paused: true })); } jobUi(); render(); }
+  function resumeJob() { const s2 = jobSaved(); if (s2 && !s2.paused && lastAnalysis && !JOB) analyseAll({ resume: true, str: s2.str, quiet: true }); else jobUi(); }
+  function fmtDur(ms) { const m = Math.round(ms / 60000); return m < 1 ? "under a minute" : m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h ${m % 60} min`; }
+  function jobText() {
+    if (!JOB) return "";
+    if (JOB.kind === "review") return `Reviewing a game: ${Math.round(100 * (JOB.R.prog || 0))}%`;
+    const left = JOB.perGame != null ? (JOB.total - JOB.done - JOB.prog) * JOB.perGame : null;
+    return `Analysing games ${Math.min(JOB.total, JOB.done + 1)} of ${JOB.total}${left != null ? ` - ${fmtDur(left)} left` : ""}`;
+  }
+  function jobUi() {
+    const pill = $("#job-pill"); if (!pill) return;
+    const saved = jobSaved();
+    if (JOB) { pill.hidden = false; pill.querySelector("span").textContent = jobText(); pill.classList.remove("paused"); const pct = JOB.kind === "all" ? (JOB.done + JOB.prog) / JOB.total : JOB.R.prog || 0; pill.style.setProperty("--p", pct.toFixed(3)); }
+    else if (saved && saved.paused && lastAnalysis) { const n = unreviewed().length; pill.hidden = !n; pill.querySelector("span").textContent = `Analysis paused - ${n} games left`; pill.classList.add("paused"); pill.style.setProperty("--p", 0); }
+    else pill.hidden = true;
+    document.title = JOB && JOB.kind === "all" ? `(${JOB.done}/${JOB.total}) Opening Gym` : "Opening Gym";
+    renderRvScan();
   }
 
   /* --- review screen */
@@ -973,6 +1062,41 @@
     el.value = RV.prog || 0;
     const t = $("#rv-prog-t"); if (t) t.textContent = RV.prog ? `Analysing with Stockfish... ${Math.round(100 * RV.prog)}%` : "Starting the engine...";
   }
+  const gradeOf = (a) => (a == null ? null : a >= 90 ? "best" : a >= 80 ? "excellent" : a >= 70 ? "good" : a >= 60 ? "inaccuracy" : a >= 45 ? "mistake" : "blunder");
+  const GRADE_WORD = { best: "Excellent", excellent: "Very good", good: "Good", inaccuracy: "Shaky", mistake: "Poor", blunder: "Very poor" };
+  function phaseAcc(R) {
+    if (!R.phases) {
+      const raw = { w: {}, b: {} };
+      R.rv.recs.forEach((r) => { const ph = RVW.phaseOf(R.rp, r.k), o = raw[r.color]; (o[ph] = o[ph] || []).push(r.acc); });
+      R.phases = { w: {}, b: {} };
+      for (const c of ["w", "b"]) for (const ph in raw[c]) if (raw[c][ph].length >= 2) R.phases[c][ph] = raw[c][ph].reduce((x, y) => x + y, 0) / raw[c][ph].length;
+    }
+    return R.phases;
+  }
+  // a short coach-style summary of the game, from your side when we know which side you were
+  function coachSummary(R) {
+    const m = R.meta, recs = R.rv.recs, me = m.me, side = me || (R.rv.acc.w >= R.rv.acc.b ? "w" : "b");
+    const who = me ? "You" : side === "w" ? "White" : "Black", whose = me ? "your" : side === "w" ? "White's" : "Black's";
+    const mine = recs.filter((r) => r.color === side), out = [];
+    const firstOut = mine.find((r) => r.cls !== "book" && r.cls !== "forced");
+    const book = mine.filter((r) => r.cls === "book").length;
+    if (book >= 3 && firstOut) out.push(`${who} followed opening theory until move ${Math.floor(firstOut.k / 2) + 1}.`);
+    const ph = phaseAcc(R)[side], phs = Object.keys(ph);
+    if (phs.length >= 2) {
+      const best = phs.reduce((a, b) => (ph[a] >= ph[b] ? a : b)), worst = phs.reduce((a, b) => (ph[a] <= ph[b] ? a : b));
+      if (ph[best] - ph[worst] >= 8) out.push(`${me ? "Your" : who + "'s"} ${best} was the strongest part (${Math.round(ph[best])}%), the ${worst} the weakest (${Math.round(ph[worst])}%).`);
+      else out.push(`${who} played at an even level throughout (around ${Math.round(R.rv.acc[side])}% accuracy).`);
+    }
+    const bl = mine.filter((r) => r.cls === "blunder"), worst = mine.filter((r) => RVW.BAD.has(r.cls)).sort((a, b) => b.loss - a.loss)[0];
+    if (worst && worst.loss >= 15) out.push(`The turning point was ${moveNo(worst.k)} ${worst.san}${worst.cls === "blunder" ? "??" : worst.cls === "mistake" ? "?" : ""}: ${whose} winning chances fell from ${Math.round(worst.wb)}% to ${Math.round(worst.wa)}%.`);
+    else if (!bl.length) out.push(`No blunders at all${mine.some((r) => r.cls === "mistake") ? ", just a few mistakes" : ""}.`);
+    const star = mine.filter((r) => r.cls === "brilliant" || r.cls === "great").sort((a, b) => (a.cls === "brilliant" ? 0 : 1) - (b.cls === "brilliant" ? 0 : 1))[0];
+    if (star) out.push(`Best moment: ${moveNo(star.k)} ${star.san}${star.cls === "brilliant" ? "!!" : "!"}`);
+    const res = m.result, won = res === (side === "w" ? "1-0" : "0-1"), lost = res === (side === "w" ? "0-1" : "1-0");
+    const how = m.how && m.how !== "other" ? ` by ${m.how === "time" ? "time" : m.how}` : "";
+    if (won || lost || res === "1/2-1/2") out.unshift(`${who} ${won ? "won" : lost ? "lost" : "drew"}${res === "1/2-1/2" ? "" : how}.`);
+    return out.join(" ");
+  }
   function renderRvGame() {
     const R = RV, m = R.meta, n = R.rp.moves.length, done = !!R.rv;
     const you = (c) => (m.me === c ? ' <span class="you">you</span>' : "");
@@ -980,23 +1104,29 @@
       <h2 class="rv-title">${esc(m.white)}${m.wr ? ` (${m.wr})` : ""}${you("w")} <span class="vs">vs</span> ${esc(m.black)}${m.br ? ` (${m.br})` : ""}${you("b")}</h2>
       <p class="small">${[m.result && m.result !== "*" ? m.result : "", m.opening, m.date, m.speed ? m.speed[0].toUpperCase() + m.speed.slice(1) : ""].filter(Boolean).map(esc).join(" - ")}${m.link ? ` - <a href="${esc(m.link)}" target="_blank" rel="noopener">original game</a>` : ""}</p>
       ${m.me ? "" : `<p class="small">Which side were you? <button class="btn ghost sm" data-act="rv-me" data-c="w">White</button> <button class="btn ghost sm" data-act="rv-me" data-c="b">Black</button></p>`}`;
-    // status
     let st = "";
     if (R.running) st = `<div class="panel rv-run"><p id="rv-prog-t">${R.prog ? `Analysing with Stockfish... ${Math.round(100 * R.prog)}%` : "Starting the engine..."}</p><progress id="rv-prog" max="1" value="${R.prog || 0}"></progress><p class="small">You can step through the moves while it works.</p><button class="btn ghost sm" data-act="rv-stop">Stop</button></div>`;
     else if (R.error) st = `<div class="panel"><p>${esc(R.error)}</p><button class="btn" data-act="rv-again">Try again</button></div>`;
     else if (!done) st = `<div class="panel"><p>Analysis stopped.</p><button class="btn" data-act="rv-again">Analyse this game</button></div>`;
     $("#rv-status").innerHTML = st;
-    // accuracy + key moments
-    if (done) {
-      if (!R.phases) {
-        R.phases = { w: {}, b: {} };
-        R.rv.recs.forEach((r) => { const ph = RVW.phaseOf(R.rp, r.k), o = R.phases[r.color]; (o[ph] = o[ph] || []).push(r.acc); });
-      }
-      const phTxt = (c) => ["opening", "middlegame", "endgame"].filter((ph) => R.phases[c][ph] && R.phases[c][ph].length >= 2).map((ph) => { const xs = R.phases[c][ph]; return `${ph[0].toUpperCase() + ph.slice(1)} ${Math.round(xs.reduce((x, y) => x + y, 0) / xs.length)}`; }).join(" - ");
-      const a = R.rv.acc, cell = (c) => `<div class="acc ${c}${m.me === c ? " me" : ""}"><span>${esc(c === "w" ? m.white : m.black)}${m.me === c ? " (you)" : ""}</span><b>${a[c] == null ? "-" : a[c].toFixed(1)}</b><small>accuracy</small>${phTxt(c) ? `<small class="ph">${esc(phTxt(c))}</small>` : ""}</div>`;
+    const tab = done ? R.tab || "report" : "moves";
+    $("#rv-tabs").hidden = !done;
+    $$("#rv-tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.t === tab));
+    $("#rv-report").hidden = tab !== "report"; $("#rv-mv").hidden = tab !== "moves";
+    if (done && tab === "report") {
+      const a = R.rv.acc, ph = phaseAcc(R);
+      const cell = (c) => `<div class="acc ${c}${m.me === c ? " me" : ""}"><span>${esc(c === "w" ? m.white : m.black)}${m.me === c ? " (you)" : ""}</span><b>${a[c] == null ? "-" : a[c].toFixed(1)}</b><small>accuracy</small></div>`;
+      const rows = ["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"].map((c) => `<tr class="${R.rv.counts.w[c] + R.rv.counts.b[c] ? "" : "zero"}"><td class="n c-${c}">${R.rv.counts.w[c]}</td><td class="l">${icon(c)} ${esc(RVW.LABEL[c])}</td><td class="n c-${c}">${R.rv.counts.b[c]}</td></tr>`).join("");
+      const phRow = (key, label) => { const gw = gradeOf(ph.w[key]), gb = gradeOf(ph.b[key]); return gw || gb ? `<tr><td class="n">${gw ? `${icon(gw)} ${Math.round(ph.w[key])}` : "-"}</td><td class="l">${label}</td><td class="n">${gb ? `${icon(gb)} ${Math.round(ph.b[key])}` : "-"}</td></tr>` : ""; };
       const keys = R.rv.recs.filter((r) => NOTABLE.includes(r.cls) && (!m.me || r.color === m.me || r.cls === "blunder" || r.cls === "brilliant"));
-      $("#rv-acc").innerHTML = `<div class="accs">${cell("w")}${cell("b")}</div>` + (keys.length ? `<p class="small keys-h">Key moments${m.me ? " (yours, plus big swings)" : ""}:</p><div class="keys">${keys.slice(0, 24).map((r) => `<button class="key" data-act="rv-go" data-p="${r.k + 1}" title="${esc(RVW.LABEL[r.cls])}">${icon(r.cls)}${moveNo(r.k)} ${esc(r.san)}</button>`).join("")}</div>` : "");
-    } else $("#rv-acc").innerHTML = "";
+      $("#rv-report").innerHTML = `<div class="rep-coach"><span class="coach-av" aria-hidden="true">&#9822;&#xFE0E;</span><p>${esc(coachSummary(R))}</p></div>
+        <div class="accs">${cell("w")}${cell("b")}</div>
+        <table class="rep-ct"><thead><tr><th>${esc(m.white)}</th><th></th><th>${esc(m.black)}</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="rep-ct rep-ph"><thead><tr><th colspan="3">How each phase went</th></tr></thead><tbody>${phRow("opening", "Opening")}${phRow("middlegame", "Middlegame")}${phRow("endgame", "Endgame")}</tbody></table>
+        ${keys.length ? `<h4>Key moments</h4><ul class="rep-keys">${keys.slice(0, 12).map((r) => `<li><button data-act="rv-golook" data-p="${r.k + 1}">${icon(r.cls)}<span><b>${esc(moveNo(r.k) + " " + r.san)}</b> ${esc(RVW.LABEL[r.cls])}${r.color !== m.me && m.me ? " (opponent)" : ""}<small>${esc(descOf(R, r.k).text)}</small></span></button></li>`).join("")}</ul>` : ""}
+        <div class="row"><button class="btn go" data-act="rv-start">Start review</button><button class="btn ghost" data-act="rv-deeper">Analyse ${m.str === "deep" ? "again" : "deeper"}</button></div>
+        <p class="small">Engine: Stockfish 10 at ${esc(m.str || strength())} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}). Accuracy uses the Lichess method; labels follow Chess.com's style but its exact rules aren't public.</p>`;
+    }
     // move list
     let h = "";
     for (let k = 0; k < n; k += 2) {
@@ -1008,11 +1138,17 @@
       }
     }
     $("#rv-moves").innerHTML = h;
-    const cur = $("#rv-moves .cur"); if (cur) { const box = $("#rv-moves"); const top = cur.offsetTop - box.offsetTop; if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - box.clientHeight / 2; }
-    // classification counts
-    $("#rv-counts").innerHTML = done ? `<details class="panel"><summary><b>Move counts</b></summary><table class="rv-ct"><thead><tr><th></th><th>${esc(m.white)}</th><th>${esc(m.black)}</th></tr></thead><tbody>${["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"].map((c) => `<tr><td>${icon(c)} ${esc(RVW.LABEL[c])}</td><td>${R.rv.counts.w[c]}</td><td>${R.rv.counts.b[c]}</td></tr>`).join("")}</tbody></table><p class="small">Engine: Stockfish 10, ${esc((m.str || strength()))} strength (depth ${RVW.STRENGTH[m.str || strength()].depth}). <button class="btn ghost sm" data-act="rv-deeper">Analyse ${m.str === "deep" ? "again" : "deeper"}</button></p></details>` : "";
+    $("#rv-movenav").innerHTML = done ? `<button class="btn ghost sm" data-act="rv-key" data-d="-1">&#9664; Previous key move</button><button class="btn ghost sm" data-act="rv-key" data-d="1">Next key move &#9654;</button>` : "";
+    const cur = $("#rv-moves .cur"); if (cur && !$("#rv-mv").hidden) { const box = $("#rv-moves"); const top = cur.offsetTop - box.offsetTop; if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - box.clientHeight / 2; }
     $("#rv-graph").innerHTML = done ? graphSvg(R) : "";
     rvBoard();
+  }
+  function rvKey(d) {
+    const R = RV; if (!R || !R.rv) return;
+    const keys = R.rv.recs.filter((r) => NOTABLE.includes(r.cls) && (!R.meta.me || r.color === R.meta.me || r.cls === "blunder" || r.cls === "brilliant")).map((r) => r.k + 1);
+    const nx = d > 0 ? keys.find((p) => p > R.ply) : keys.slice().reverse().find((p) => p < R.ply);
+    if (nx == null) { toast(d > 0 ? "No more key moments after this move." : "No key moments before this move."); return; }
+    R.tab = "moves"; rvGo(nx);
   }
   function graphSvg(R) {
     const w = R.rv.wWhite, n = w.length - 1, W = 600, H = 110;
@@ -1025,6 +1161,7 @@
     const R = RV, n = R.rp.moves.length, k = R.ply - 1, done = !!R.rv;
     const orient = R.flip ? (R.meta.me === "b" ? "w" : "b") : (R.meta.me === "b" ? "b" : "w");
     const r = done && k >= 0 ? R.rv.recs[k] : null;
+    if (R.ex && !R.retry) { rvExBoard(R, orient); return; }
     let board, last = null, opts = {}, ori = orient;
     if (R.retry && done && k >= 0) {
       ori = r.color;
@@ -1038,11 +1175,11 @@
     } else {
       board = R.rp.pos[R.ply].board.copy();
       if (k >= 0) { const mv = R.rp.moves[k].m; last = [mv[0], mv[1]]; }
+      RB.interactive = true;
       if (r) {
         opts.badge = { sq: R.rp.moves[k].m[1], cls: r.cls, label: RVW.LABEL[r.cls] };
         if (RVW.BAD.has(r.cls)) { const bm = RVW.uciMove(R.rp.pos[k].board, r.top); if (bm) opts.arrows = [{ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }]; }
       }
-      RB.interactive = false;
     }
     if (R.anim) { opts.anim = true; R.anim = false; }
     RB.set(board, ori, last, opts);
@@ -1079,8 +1216,29 @@
       <div class="row">${showBest ? `<button class="btn ghost sm" data-act="rv-best" aria-pressed="${R.view === "best"}">${R.view === "best" ? "Back to the game move" : "Show best move"}</button>` : ""}${RVW.BAD.has(r.cls) ? `<button class="btn sm" data-act="rv-retry">Retry this move</button>` : ""}${SAMPLE ? `<button class="btn ghost sm" data-act="rv-coach">Ask the coach</button>` : ""}</div>
       <p id="rv-coach-out" class="coach" hidden></p>`;
   }
+  function rvExBoard(R, orient) {
+    const ex = R.ex, opts = {};
+    if (ex.anim) { opts.anim = true; ex.anim = false; }
+    const l0 = ex.res && ex.res.lines[0], b = ex.board, end = !b.moves().length;
+    if (l0 && l0.pv && l0.pv[0]) { const bm = RVW.uciMove(b, l0.pv[0]); if (bm) opts.arrows = [{ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }]; }
+    RB.interactive = !end; RB.set(b.copy(), orient, ex.last, opts);
+    const bar = $("#rv-bar");
+    if (l0 || end) {
+      const wv = end ? (b.inCheck() ? (b.white ? 0 : 100) : 50) : (b.white ? RVW.winPct(l0) : 100 - RVW.winPct(l0));
+      bar.hidden = false; bar.classList.toggle("flip", orient === "b"); bar.querySelector("i").style.height = wv.toFixed(1) + "%";
+      const sp = bar.querySelector("span"); sp.textContent = end ? (b.inCheck() ? (b.white ? "0-1" : "1-0") : "½") : RVW.evalText(l0.mate != null ? "#" + l0.mate : String(l0.cp), b.white); sp.className = wv >= 50 ? "wtop" : "btop";
+    }
+    const best = l0 ? RVW.playLine(b, l0.pv, 6) : null;
+    const ex2 = $("#rv-explain"); ex2.className = "rv-explain";
+    ex2.innerHTML = `<p class="rv-h"><b>Your line</b>${l0 ? `<span class="ev">${esc(RVW.evalText(l0.mate != null ? "#" + l0.mate : String(l0.cp), b.white))}</span>` : ""}</p>
+      <p class="mv">${esc(E.numbered(ex.sans, ex.base))}</p>
+      <p class="small">${end ? (b.inCheck() ? "Checkmate." : "Stalemate.") : best && best.sans.length ? `Engine's best next: ${esc(E.numbered(best.sans, ex.base + ex.sans.length))}` : "Checking with the engine..."}</p>
+      <div class="row"><button class="btn sm" data-act="rv-ex-back">Back to the game</button><button class="btn ghost sm" data-act="rv-ex-undo">Undo move</button><button class="btn ghost sm" data-act="rv-analyse">Analysis board</button></div>
+      <p class="small">Keep moving pieces to explore, for either side.</p>`;
+  }
   function rvGo(p) {
     if (!RV) return;
+    if (RV.ex) { RV.ex = null; stopLive(); }
     const np = clamp(p, 0, RV.rp.moves.length), step = np === RV.ply + 1;
     if (step) moveSound(RV.rp.pos[RV.ply].board, RV.rp.moves[RV.ply].m);
     RV.ply = np; RV.view = "move"; RV.retry = false; RV.retryMsg = ""; RV.anim = step; renderRvGame();
@@ -1122,12 +1280,35 @@
   /* --- review hub */
   function renderRvScan() {
     const el = $("#rv-scanst"); if (!el) return;
-    if (JOB && JOB.kind === "scan") {
+    const saved = jobSaved();
+    if (JOB && JOB.kind === "all") {
       const p = (JOB.done + (JOB.prog || 0)) / JOB.total;
-      el.innerHTML = `<p class="small">Reviewing game ${Math.min(JOB.total, JOB.done + 1)} of ${JOB.total}...</p><progress max="1" value="${p.toFixed(3)}"></progress><button class="btn ghost sm" data-act="rv-stop">Stop</button>`;
-    } else el.innerHTML = lastAnalysis ? `<p class="small">${recentImported().filter((g) => !findReview(gameId(metaFromImport(g)))).length} of your ${lastAnalysis.an.games.length} imported games not reviewed yet.</p>` : `<p class="small">Import your games on <a href="#games">My games</a> first.</p>`;
+      el.innerHTML = `<p class="small">${esc(jobText())}. You can keep using the app or switch tabs; it carries on${window.claude ? "" : ", and picks up again if you close and reopen the page"}.</p><progress max="1" value="${p.toFixed(3)}"></progress><div class="row"><button class="btn ghost sm" data-act="all-pause">Pause</button></div>`;
+    } else {
+      const left = lastAnalysis ? unreviewed().length : 0;
+      el.innerHTML = lastAnalysis ? `<p class="small">${left ? `${left} of your ${lastAnalysis.an.games.length} imported games still to analyse${saved && saved.paused ? " (paused)" : ""}.` : `All ${lastAnalysis.an.games.length} imported games are analysed.`}</p>` : `<p class="small">Get your games on <a href="#games">My games</a> first.</p>`;
+    }
+    const ab = $("#rv-all"); if (ab) { const left = lastAnalysis ? unreviewed().length : 0; ab.hidden = !(lastAnalysis && left) || (JOB && JOB.kind === "all"); ab.textContent = saved && saved.paused ? `Continue analysing (${left} left)` : `Analyse all ${left} games`; }
+  }
+  function renderInsights() {
+    const el = $("#rv-insights"); if (!el) return;
+    const mine = REV.list.filter((g) => g.me && g.acc && g.acc[g.me] != null && g.counts);
+    el.hidden = mine.length < 3; if (el.hidden) return;
+    const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const group = (keyFn) => { const m = new Map(); mine.forEach((g) => { const k = keyFn(g); if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(g); }); return [...m.entries()]; };
+    const row = (label, gs) => { const a = avg(gs.map((g) => g.acc[g.me])), bl = gs.reduce((t, g) => t + g.counts[g.me].blunder, 0) / gs.length; return `<li><span class="il">${esc(label)}</span><span class="bar"><i style="width:${a.toFixed(0)}%"></i></span><b>${a.toFixed(0)}%</b><small>${gs.length} game${gs.length === 1 ? "" : "s"}, ${bl.toFixed(1)} blunders each</small></li>`; };
+    const block = (title, items) => (items.length ? `<div><h4>${esc(title)}</h4><ul class="ins">${items.join("")}</ul></div>` : "");
+    const byColor = group((g) => (g.me === "w" ? "As White" : "As Black")).sort().map(([k, gs]) => row(k, gs));
+    const bySpeed = group((g) => (g.speed ? g.speed[0].toUpperCase() + g.speed.slice(1) : null)).sort((a, b) => b[1].length - a[1].length).map(([k, gs]) => row(k, gs));
+    const byOpening = group((g) => (g.opening ? familyOf(g.opening) : null)).filter(([, gs]) => gs.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8).map(([k, gs]) => row(k, gs));
+    const phRows = ["opening", "middlegame", "endgame"].map((ph) => { const xs = mine.map((g) => g.ph && g.ph[g.me] && g.ph[g.me][ph]).filter((x) => x != null); return xs.length ? `<li><span class="il">${ph[0].toUpperCase() + ph.slice(1)}</span><span class="bar"><i style="width:${avg(xs).toFixed(0)}%"></i></span><b>${avg(xs).toFixed(0)}%</b><small>${xs.length} games</small></li>` : ""; }).filter(Boolean);
+    const th = new Map(); mine.forEach((g) => (g.moments || []).forEach((mo) => { if (mo.color === g.me && mo.theme && RVW.BAD.has(mo.cls)) th.set(mo.theme, (th.get(mo.theme) || 0) + 1); }));
+    const thMax = Math.max(1, ...th.values());
+    const thRows = [...th.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `<li><span class="il">${esc((RVW.THEMES[k] || { name: k }).name)}</span><span class="bar"><i style="width:${(100 * v / thMax).toFixed(0)}%"></i></span><b>${v}</b><small>times</small></li>`);
+    $("#rv-ins").innerHTML = block("By colour", byColor) + block("By time control", bySpeed) + block("By game phase", phRows) + block("By opening", byOpening) + block("What goes wrong most", thRows);
   }
   function renderRvHub() {
+    renderInsights();
     $$("#rv-str button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === strength()));
     renderRvScan();
     // recent imported games
@@ -1174,10 +1355,11 @@
   }
   function rvOpenStored(id, k) {
     const g = findReview(id); if (!g) return;
-    openReview({ id: g.id, sans: g.sans, white: g.white, black: g.black, wr: g.wr, br: g.br, result: g.result, date: g.date, time: g.time, speed: g.speed, opening: g.opening, link: g.link, me: g.me, clk: g.clk, tc: g.tc }, k);
+    openReview({ id: g.id, sans: g.sans, white: g.white, black: g.black, wr: g.wr, br: g.br, result: g.result, date: g.date, time: g.time, speed: g.speed, opening: g.opening, link: g.link, me: g.me, clk: g.clk, tc: g.tc, how: g.how }, k);
   }
   async function restoreImport() {
-    let o = null; try { o = JSON.parse(localStorage.getItem(PGN_KEY) || "null"); } catch (e) { /* none */ }
+    let o = await IDB.get("pgn");
+    if (!o) { try { o = JSON.parse(localStorage.getItem(PGN_KEY) || "null"); } catch (e) { o = null; } if (o) { await IDB.set("pgn", o); try { localStorage.removeItem(PGN_KEY); } catch (e) { /* ok */ } } }
     if (!o || !o.text || lastAnalysis) return;
     const an = await analyzeGames(o.text, o.user || "");
     if (!an.games.length || lastAnalysis) return;
@@ -1536,7 +1718,9 @@
   }
   function renderPuzzles() {
     const playing = !!(PZ && (PZ.cur || PZ.finished));
-    $("#pz-hub").hidden = playing; $("#pz-play").hidden = !playing;
+    $("#lp-play").hidden = !LP;
+    $("#pz-hub").hidden = playing || !!LP; $("#pz-play").hidden = !playing || !!LP;
+    if (LP) { renderLpSide(); return; }
     if (playing) { $("#pz-title").textContent = PZ.title; renderPzSide(); if (PZ.finished) { PB.interactive = false; } return; }
     renderPzHub();
   }
@@ -1566,21 +1750,45 @@
       <p class="small rc-tip">Tip: right-click squares to mark them, or right-drag to draw arrows.</p>`;
     const nb = $("#pz-next"); if (nb) nb.focus({ preventScroll: true });
   }
+  let rushSrc = "mix", rushTheme = "fork";
   function renderPzHub() {
     const all = allPuzzles(), P = state.puz;
-    const cnt = (k) => all.filter((p) => p.kind === k).length, due = (k) => all.filter((p) => (!k || p.kind === k) && pzDue(p)).length, fresh = (k) => all.filter((p) => (!k || p.kind === k) && !pzItem(p.id)).length;
-    $("#pz-empty").hidden = !!all.length; $("#pz-body").hidden = !all.length;
-    if (!all.length) return;
-    // rating
+    $$("#pz-tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.t === pzTab));
+    $$("[data-pt]").forEach((d) => (d.hidden = d.dataset.pt !== pzTab));
+    // rating header
     $("#pz-r").textContent = P.r != null ? P.r : "-";
     const wk = P.hist.filter((h) => h[0] >= TODAY() - 7), ch = P.r != null && wk.length ? P.r - (P.hist.filter((h) => h[0] < TODAY() - 7).slice(-1)[0] || P.hist[0])[1] : 0;
-    $("#pz-rnote").textContent = P.r == null ? "Solve your first puzzle to get a rating." : `${P.n} puzzles rated${ch ? ` - ${ch > 0 ? "+" : ""}${ch} in the last 7 days` : ""}.`;
-    const pts = P.hist.map(([d, r]) => ({ y: r, label: fmtDay(d) }));
-    if (pts.length >= 2) { $("#pz-chart").hidden = false; lineChart($("#pz-chart"), pts, { name: "Puzzle rating by day", h: 150 }); $("#pz-table").innerHTML = `<table><thead><tr><th>Day</th><th>Rating</th></tr></thead><tbody>${P.hist.slice(-30).reverse().map(([d, r]) => `<tr><td>${esc(fmtDay(d))}</td><td>${r}</td></tr>`).join("")}</tbody></table>`; $("#pz-tablebox").hidden = false; }
-    else { $("#pz-chart").hidden = true; $("#pz-tablebox").hidden = true; }
-    // today's set
+    $("#pz-rnote").innerHTML = P.r == null ? "Solve a puzzle to get a rating" : ch ? `<span class="dl ${ch > 0 ? "up" : "dn"}">${ch > 0 ? "+" : ""}${ch}</span> this week` : `${P.n} rated puzzles`;
+    if (pzTab === "overview") {
+      const pts = P.hist.map(([d, r]) => ({ y: r, label: fmtDay(d) }));
+      $("#pz-chartbox").hidden = pts.length < 2;
+      if (pts.length >= 2) { lineChart($("#pz-chart"), pts, { name: "Puzzle rating by day", h: 160 }); $("#pz-table").innerHTML = `<table><thead><tr><th>Day</th><th>Rating</th></tr></thead><tbody>${P.hist.slice(-30).reverse().map(([d, r]) => `<tr><td>${esc(fmtDay(d))}</td><td>${r}</td></tr>`).join("")}</tbody></table>`; }
+      const ls = P.ls || { n: 0, ok: 0 };
+      $("#pz-stats").textContent = ls.n ? `${ls.ok} of ${ls.n} rated puzzles solved first try (${Math.round(100 * ls.ok / ls.n)}%).` : "";
+      $("#pz-weak").textContent = `Your weak themes right now: ${weakThemes().map((t) => LI_NAME[t]).join(", ")}.`;
+      const rb = P.rush || {};
+      $("#pz-rushbest").textContent = `Best scores: 3 min ${rb["3m:mix"] || 0}, 5 min ${rb["5m:mix"] || 0}, survival ${rb["survival:mix"] || 0}.`;
+      const due = all.filter((p) => p.kind !== "fame" && pzDue(p)).length, fresh = all.filter((p) => p.kind !== "fame" && !pzItem(p.id)).length;
+      $("#pz-ownline").textContent = all.length ? `From your games: ${due} due, ${fresh} new.` : "Review your games and your own blunders and misses become puzzles too.";
+    }
+    if (pzTab === "rush") {
+      $$("#rush-src button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === rushSrc));
+      $("#rush-theme").hidden = rushSrc !== "theme"; $("#rush-theme").value = rushTheme;
+      const key = (t) => `${t}:${rushSrc === "theme" ? rushTheme : rushSrc}`, rb = P.rush || {};
+      $$("[data-rush-best]").forEach((el) => { el.textContent = rb[key(el.dataset.rushBest)] || 0; });
+      const hist = (P.rushHist || []).slice(-10).reverse();
+      $("#rush-hist").innerHTML = hist.length ? `<ul class="plain small">${hist.map(([d, k, sc]) => { const [t, src] = k.split(":"); return `<li><b>${sc}</b> - ${t === "survival" ? "Survival" : t === "3m" ? "3 min" : "5 min"}, ${esc(src === "mix" ? "mixed" : src === "weak" ? "weak themes" : LI_NAME[src] || src)} - ${esc(fmtDay(d))}</li>`; }).join("")}</ul>` : `<p class="small">No runs yet.</p>`;
+    }
+    if (pzTab === "themes") {
+      const groups = ["Motifs", "Checkmates", "Phases", "Length"];
+      $("#pz-themegrid").innerHTML = groups.map((g) => `<h4>${g}</h4><div class="tgrid">${LI_THEMES.filter((t) => t[2] === g).map(([k, name, , desc]) => { const st = themeStat(k); return `<div class="tcard"><b>${esc(name)}</b><small>${esc(desc)}</small><span class="bar"><i style="width:${st.sr == null ? 0 : Math.round(st.sr * 100)}%"></i></span><small>${st.sr == null ? "Not tried yet" : `${Math.round(st.sr * 100)}% of your last ${st.n}`}</small><span class="row"><button class="btn sm" data-act="lp-theme" data-t="${k}">Practise</button><button class="btn ghost sm" data-act="rush-theme" data-t="${k}">Rush</button></span></div>`; }).join("")}</div>`).join("");
+    }
+    if (pzTab === "mine" || pzTab === "fame") renderPzMine(all, P);
+  }
+  function renderPzMine(all, P) {
+    const cnt = (k) => all.filter((p) => p.kind === k).length, due = (k) => all.filter((p) => (!k || p.kind === k) && pzDue(p)).length;
+    $("#pz-empty").hidden = !!all.length; $("#pz-body").hidden = !all.length;
     $("#pz-today").textContent = `${all.filter((p) => p.kind !== "fame" && pzDue(p)).length} due for review, ${all.filter((p) => p.kind !== "fame" && !pzItem(p.id)).length} new. A set is up to 10 puzzles, mixed from your blunders and misses.`;
-    // modes
     $("#pz-modes").innerHTML = ["check", "win", "fame"].map((k) => {
       const ths = Object.values(themeStats()).filter((t) => t.kind === k && t.tries), sc = ths.length ? ths.reduce((a, t) => a + t.score * t.tries, 0) / ths.reduce((a, t) => a + t.tries, 0) : null;
       const fameSolved = all.filter((p) => p.kind === "fame" && P.fame[p.id]).length;
@@ -1588,17 +1796,15 @@
         ${k !== "fame" ? `<div class="meter"><span class="bar"><i style="width:${sc == null ? 0 : Math.round(sc * 100)}%"></i></span><small>${sc == null ? "not tried yet" : Math.round(sc * 100) + "% solved first try"}</small></div>` : ""}
         <button class="btn ${cnt(k) ? "" : "ghost"}" data-act="pz-kind" data-k="${k}" ${cnt(k) ? "" : "disabled"}>${esc(KIND[k].verb)}</button></div>`;
     }).join("");
-    // themes
     const ts = Object.values(themeStats()).sort((a, b) => b.n - a.n);
     $("#pz-themes").innerHTML = ts.length ? ts.map((t) => {
-      const T = RVW.THEMES[t.theme] || { name: t.theme, tip: "" };
+      const T = RVW.THEMES[t.theme] || { name: t.theme, tip: "" }, li = OWN2LI[t.theme];
       return `<li><div><b>${esc(T.name)}</b> <small>${t.n} puzzle${t.n === 1 ? "" : "s"} - ${t.kind === "check" ? "blunders" : "missed wins"}</small><p class="small">${esc(T.tip)}</p></div>
         <div class="meter"><span class="bar"><i style="width:${t.score == null ? 0 : Math.round(t.score * 100)}%"></i></span><small>${t.score == null ? "not tried" : `${Math.round(t.score * 100)}% of last ${t.tries}${t.trend > 0.1 ? " - improving" : t.trend < -0.1 ? " - slipping" : ""}`}</small></div>
-        <button class="btn ghost sm" data-act="pz-theme" data-t="${esc(t.theme)}">Train</button></li>`;
+        <span class="row"><button class="btn ghost sm" data-act="pz-theme" data-t="${esc(t.theme)}">Train mine</button>${li ? `<button class="btn ghost sm" data-act="lp-theme" data-t="${li}" title="Lichess puzzles with the same idea">+ Lichess ${esc(LI_NAME[li])}</button>` : ""}</span></li>`;
     }).join("") : `<li class="empty">No blunders or misses yet.</li>`;
-    // hall of fame
     const fame = all.filter((p) => p.kind === "fame").sort((a, b) => (a.mo.cls === "brilliant" ? 0 : 1) - (b.mo.cls === "brilliant" ? 0 : 1) || (b.g.date || "").localeCompare(a.g.date || ""));
-    $("#pz-fame").innerHTML = fame.length ? fame.slice(0, 18).map((p) => {
+    $("#pz-fame").innerHTML = fame.length ? fame.slice(0, 24).map((p) => {
       const b = pzBoardAt(p); if (!b) return "";
       const m = RVW.uciMove(b, p.mo.uci) || moveFromSan(b, p.mo.san); if (!m) return "";
       const a = b.copy(); a.push(m);
@@ -1674,9 +1880,586 @@
       else st.innerHTML = `<p class="small">This page couldn't download from ${SITE_NAME[site]} directly${window.claude ? " (pages shown inside Claude can't contact other websites)" : ""}. Download your games with ${site === "lichess" ? "this link" : "one click per month"}, then drop the file${site === "lichess" ? "" : "s"} in the box on the right:</p>${fallbackLinks(site, u, n)}`;
     } finally { FETCHING = false; $("#gm-fetch").disabled = false; }
   }
+  /* ------------------------------------------------------------ analysis board + play the computer */
+  let AN = null, AB = null;
+  const LIVE = { tok: 0, timer: null };
+  // evaluate a position with the spare engine; only the newest request reports back
+  function liveEval(fen, cb, o) {
+    const tok = ++LIVE.tok; clearTimeout(LIVE.timer);
+    LIVE.timer = setTimeout(() => {
+      if (tok !== LIVE.tok) return;
+      const eng = probe(); eng.stop();
+      eng.analyse(fen, Object.assign({ depth: 15, movetime: 3000, multipv: 2 }, o || {}))
+        .then((r) => { if (tok === LIVE.tok) cb(r); }, () => { PROBE = null; if (tok === LIVE.tok) cb(null); });
+    }, 180);
+  }
+  function stopLive() { LIVE.tok++; clearTimeout(LIVE.timer); }
+  const LEVELS = [
+    { depth: 1, mt: 60, skill: 0 }, { depth: 2, mt: 100, skill: 2 }, { depth: 3, mt: 150, skill: 4 }, { depth: 4, mt: 200, skill: 6 }, { depth: 6, mt: 300, skill: 9 },
+    { depth: 8, mt: 450, skill: 11 }, { depth: 10, mt: 650, skill: 14 }, { depth: 12, mt: 900, skill: 16 }, { depth: 14, mt: 1300, skill: 18 }, { depth: 18, mt: 2000, skill: 20 },
+  ];
+  function newAnalysis(o) {
+    o = o || {};
+    stopLive();
+    AN = { start: o.fen || E.START_FEN, moves: [], sans: [], ply: 0, orient: o.orient || "w", engine: o.play ? false : AN ? AN.engine : true, res: null,
+      play: o.play || null, over: null, resigned: null, thinking: false, setup: false, mode: o.play ? "play" : "analyse", note: o.note || "" };
+    if (o.sans) {
+      const b = new E.Board(AN.start);
+      for (const san of o.sans) { const m = moveFromSan(b, san); if (!m) break; AN.sans.push(b.san(m)); AN.moves.push(m); b.push(m); }
+      AN.ply = AN.moves.length;
+    }
+    if (o.play) AN.orient = o.play.side;
+    AN.over = gameOver();
+  }
+  function openAnalysis(o) { newAnalysis(o); go("analysis"); anAfter(false); }
+  function anBoard(ply) { const b = new E.Board(AN.start), n = ply == null ? AN.ply : ply; for (let i = 0; i < n; i++) b.push(AN.moves[i]); return b; }
+  function gameOver() {
+    const b = anBoard(), ms = b.moves();
+    if (!ms.length) return b.inCheck() ? { res: b.white ? "0-1" : "1-0", why: "checkmate", win: b.white ? "b" : "w" } : { res: "1/2-1/2", why: "stalemate" };
+    if (b.halfmove >= 100) return { res: "1/2-1/2", why: "the 50-move rule" };
+    const rest = b.b.filter((p) => p && p.toLowerCase() !== "k").map((p) => p.toLowerCase());
+    if (!rest.length || (rest.length === 1 && (rest[0] === "n" || rest[0] === "b"))) return { res: "1/2-1/2", why: "not enough material to mate" };
+    const c = new E.Board(AN.start), seen = new Map([[c.epd(), 1]]);
+    for (let i = 0; i < AN.ply; i++) { c.push(AN.moves[i]); const k = c.epd(); seen.set(k, (seen.get(k) || 0) + 1); }
+    if ((seen.get(b.epd()) || 0) >= 3) return { res: "1/2-1/2", why: "repetition" };
+    return null;
+  }
+  const anMyTurn = () => !AN.play || (anBoard().white ? "w" : "b") === AN.play.side;
+  function anMove(m) {
+    if (!AN) newAnalysis();
+    if (AN.play && (AN.over || AN.thinking || AN.ply !== AN.moves.length || !anMyTurn())) return;
+    const b = anBoard(); moveSound(b, m);
+    const san = b.san(m);
+    AN.moves.length = AN.ply; AN.sans.length = AN.ply;
+    AN.moves.push(m); AN.sans.push(san); AN.ply++; AN.anim = !AB.dragged;
+    anAfter(true);
+  }
+  function anAfter(moved) {
+    AN.res = null; AN.over = AN.resigned || gameOver();
+    renderAnalysis();
+    if (AN.over) { if (moved) SND.play(AN.play ? (AN.over.win === AN.play.side ? "ok" : AN.over.win ? "bad" : "move") : "move"); return; }
+    if (AN.play && AN.ply === AN.moves.length && !anMyTurn()) { botMove(); return; }
+    if (AN.engine && (!AN.play || AN.over)) { const A = AN, at = AN.ply; liveEval(anBoard().fen(), (r) => { if (AN === A && A.ply === at) { A.res = r; renderAnalysis(); } }); }
+  }
+  async function botMove() {
+    const A = AN, at = A.ply, b = anBoard(), lv = LEVELS[clamp(A.play.level, 1, 10) - 1];
+    A.thinking = true; renderAnalysis();
+    const t0 = performance.now();
+    let r = null;
+    try { r = await probe().analyse(b.fen(), { depth: lv.depth, movetime: lv.mt, multipv: 1, skill: lv.skill }); }
+    catch (e) { PROBE = null; }
+    await new Promise((res) => setTimeout(res, Math.max(0, 500 - (performance.now() - t0))));
+    if (AN !== A || A.ply !== at) return;
+    A.thinking = false;
+    if (!r) { toast("The engine couldn't start. Check your connection and press Take back to try again."); renderAnalysis(); return; }
+    const m = RVW.uciMove(b, r.best) || b.moves()[0];
+    moveSound(b, m); A.sans.push(b.san(m)); A.moves.push(m); A.ply++; A.anim = true;
+    anAfter(true);
+  }
+  function anGo(p) {
+    if (!AN) return;
+    const np = clamp(p, 0, AN.moves.length);
+    if (np === AN.ply + 1) { moveSound(anBoard(), AN.moves[AN.ply]); AN.anim = true; }
+    AN.ply = np; anAfter(false);
+  }
+  function anTakeBack() {
+    if (!AN || !AN.moves.length) return;
+    let n = AN.play ? (anMyTurn() ? 2 : 1) : 1;
+    if (AN.play && AN.over && AN.over.win === AN.play.side) n = 1;
+    AN.ply = Math.max(0, AN.moves.length - n);
+    AN.moves.length = AN.ply; AN.sans.length = AN.ply; AN.thinking = false; AN.resigned = null;
+    anAfter(false);
+  }
+  function anPgn() {
+    const h = AN.play ? `[White "${AN.play.side === "w" ? "You" : "Stockfish level " + AN.play.level}"]\n[Black "${AN.play.side === "b" ? "You" : "Stockfish level " + AN.play.level}"]\n` : "";
+    const fen = AN.start !== E.START_FEN ? `[SetUp "1"]\n[FEN "${AN.start}"]\n` : "";
+    const res = AN.over ? AN.over.res : "*";
+    return `[Event "Opening Gym"]\n[Date "${new Date().toISOString().slice(0, 10).replace(/-/g, ".")}"]\n${h}${fen}[Result "${res}"]\n\n${E.numbered(AN.sans)} ${res}\n`;
+  }
+  async function anCopy(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+    catch (e) { const t = $("#an-load-t"); t.value = text; $("#an-load").open = true; t.select(); toast(`Copy the ${what} from the box`); }
+  }
+  function anLoad() {
+    const t = $("#an-load-t").value.trim(); if (!t) { toast("Paste a FEN or a PGN first."); return; }
+    if (/^([1-8pnbrqkPNBRQK]+\/){7}[1-8pnbrqkPNBRQK]+(\s|$)/.test(t)) {
+      try { const b = new E.Board(t); if (b.kings.w < 0 || b.kings.b < 0) throw new Error("kings"); openAnalysis({ fen: b.fen() }); toast("Position loaded"); }
+      catch (e) { toast("That FEN doesn't look right."); }
+      return;
+    }
+    const g = E.splitPgn(t)[0];
+    const fen = g && g.headers && g.headers.FEN;
+    const sans = E.parseMovetext(g ? g.movetext : t).map((x) => x.san);
+    if (!sans.length && !fen) { toast("Couldn't read any moves there."); return; }
+    openAnalysis({ fen, sans });
+    toast(`Loaded ${AN.moves.length} move${AN.moves.length === 1 ? "" : "s"}`);
+  }
+  function anReview() {
+    if (!AN || !AN.moves.length || AN.start !== E.START_FEN) return;
+    const day = new Date(), date = `${day.getFullYear()}.${String(day.getMonth() + 1).padStart(2, "0")}.${String(day.getDate()).padStart(2, "0")}`;
+    const bot = AN.play ? `Stockfish level ${AN.play.level}` : "Black";
+    openReview({ sans: AN.sans.slice(), white: AN.play ? (AN.play.side === "w" ? "You" : bot) : "White", black: AN.play ? (AN.play.side === "b" ? "You" : bot) : "Black",
+      me: AN.play ? AN.play.side : null, result: AN.over ? AN.over.res : "*", date, time: String(Date.now()), opening: "" });
+  }
+  function renderAnalysis() {
+    if (!AN) newAnalysis();
+    if (route !== "analysis") return;
+    const b = anBoard(), last = AN.ply ? [AN.moves[AN.ply - 1][0], AN.moves[AN.ply - 1][1]] : null;
+    const opts = {};
+    if (AN.anim) { opts.anim = true; AN.anim = false; }
+    const showEng = AN.engine && (!AN.play || AN.over);
+    if (showEng && AN.res && AN.res.lines[0] && AN.res.lines[0].pv[0]) { const bm = RVW.uciMove(b, AN.res.lines[0].pv[0]); if (bm) opts.arrows = [{ from: bm[0], to: bm[1], color: "rgba(64,150,80,.85)" }]; }
+    AB.interactive = !AN.play || (!AN.over && !AN.thinking && AN.ply === AN.moves.length && anMyTurn());
+    AB.set(b, AN.orient, last, opts);
+    // eval bar
+    const bar = $("#an-bar"), l0 = showEng && AN.res ? AN.res.lines[0] : null;
+    if (l0 || AN.over) {
+      const wv = AN.over ? (AN.over.win === "w" ? 100 : AN.over.win === "b" ? 0 : 50) : (b.white ? RVW.winPct(l0) : 100 - RVW.winPct(l0));
+      bar.hidden = false; bar.classList.toggle("flip", AN.orient === "b"); bar.querySelector("i").style.height = wv.toFixed(1) + "%";
+      const sp = bar.querySelector("span"); sp.textContent = AN.over ? AN.over.res.replace("1/2-1/2", "½") : RVW.evalText(l0.mate != null ? "#" + l0.mate : String(l0.cp), b.white); sp.className = wv >= 50 ? "wtop" : "btop";
+    } else bar.hidden = !showEng ? true : bar.hidden;
+    renderAnSide(b, showEng);
+  }
+  function renderAnSide(b, showEng) {
+    b = b || anBoard();
+    const box = $("#an-side"), idx = nameIndex();
+    let opening = ""; { const c = new E.Board(AN.start); for (let i = 0; i < AN.ply; i++) { c.push(AN.moves[i]); const h = idx.get(c.epd()); if (h) opening = h.name; } }
+    const mode = AN.setup ? "setup" : AN.mode;
+    let top = `<div class="seg" role="group" aria-label="Mode"><button data-act="an-mode" data-m="analyse" aria-pressed="${mode === "analyse"}">Analyse</button><button data-act="an-mode" data-m="play" aria-pressed="${mode !== "analyse"}">Play the computer</button></div>`;
+    if (mode === "setup") {
+      const lv = state.settings.botLevel || 4, sd = state.settings.botSide || "w";
+      box.innerHTML = top + `<div class="panel an-setup"><h3>Play Stockfish</h3>
+        <p class="small">Your side</p><div class="seg" role="group" aria-label="Your side">${[["w", "White"], ["b", "Black"], ["r", "Random"]].map(([k, t]) => `<button data-act="an-side" data-s="${k}" aria-pressed="${sd === k}">${t}</button>`).join("")}</div>
+        <label class="small" for="an-level">Level: <b id="an-level-n">${lv}</b> of 10 (1 is a beginner, 10 is full strength)</label>
+        <input type="range" id="an-level" min="1" max="10" step="1" value="${lv}" style="width:100%">
+        <div class="row"><button class="btn" data-act="an-start">Start game</button><button class="btn ghost" data-act="an-mode" data-m="analyse">Cancel</button></div></div>`;
+      $("#an-level").addEventListener("input", (e) => { $("#an-level-n").textContent = e.target.value; state.settings.botLevel = +e.target.value; touch(); });
+      return;
+    }
+    let status = "";
+    if (AN.play) {
+      const you = AN.play.side === "w" ? "White" : "Black";
+      status = AN.over ? `<p class="an-res ${AN.over.win === AN.play.side ? "win" : AN.over.win ? "loss" : ""}"><b>${AN.over.win === AN.play.side ? "You won" : AN.over.win ? "Stockfish won" : "Draw"}</b> by ${esc(AN.over.why)} (${esc(AN.over.res)}).</p>`
+        : `<p class="an-res">${AN.thinking ? "Stockfish is thinking..." : anMyTurn() ? "Your move." : "Stockfish to move."}</p>`;
+      status = `<p class="small">You are ${you} against Stockfish level ${AN.play.level}.</p>` + status;
+    } else if (AN.over) status = `<p class="an-res"><b>${AN.over.res === "1/2-1/2" ? "Draw" : AN.over.res === "1-0" ? "White wins" : "Black wins"}</b> by ${esc(AN.over.why)}.</p>`;
+    else status = `<p class="small">${b.white ? "White" : "Black"} to move. Move pieces for either side, step back to try other ideas.</p>`;
+    let eng = "";
+    if (!AN.play || AN.over) {
+      eng = `<div class="an-eng"><label class="chk"><input type="checkbox" id="an-eng" ${AN.engine ? "checked" : ""}> Engine</label>`;
+      if (AN.engine && !AN.over) {
+        if (!AN.res) eng += `<p class="small">Thinking...</p>`;
+        else eng += `<ul class="an-lines">${AN.res.lines.slice(0, 2).map((l) => { const line = RVW.playLine(b, l.pv, 8); return `<li><b>${esc(RVW.evalText(l.mate != null ? "#" + l.mate : String(l.cp), b.white))}</b> ${esc(E.numbered(line.sans, AN.ply))}</li>`; }).join("")}</ul><p class="small">Stockfish 10, depth ${AN.res.depth}. The green arrow is its top move.</p>`;
+      }
+      eng += `</div>`;
+    }
+    let h = "";
+    for (let k = 0; k < AN.sans.length; k += 2) {
+      h += `<span class="num">${k / 2 + 1}.</span>`;
+      for (const j of [k, k + 1]) h += j < AN.sans.length ? `<button class="rmv ${AN.ply === j + 1 ? "cur" : ""}" data-act="an-go" data-p="${j + 1}">${esc(AN.sans[j])}</button>` : "<span></span>";
+    }
+    const canReview = AN.moves.length >= 2 && AN.start === E.START_FEN && (!AN.play || AN.over || AN.moves.length >= 10);
+    box.innerHTML = top + (opening ? `<p class="ctx">${esc(opening)}</p>` : "") + (AN.note ? `<p class="small">${esc(AN.note)}</p>` : "") + status + eng +
+      `<div class="rv-moves an-moves">${h || `<span></span><span class="small" style="grid-column:2/4">No moves yet. Drag a piece to start.</span>`}</div>
+      <div class="row">${AN.play && !AN.over ? `<button class="btn ghost sm" data-act="an-back">Take back</button><button class="btn ghost sm danger" data-act="an-resign">Resign</button>` : `<button class="btn ghost sm" data-act="an-back">Take back</button>`}
+        ${AN.play ? `<button class="btn ghost sm" data-act="an-mode" data-m="play">New game</button>` : `<button class="btn ghost sm" data-act="an-reset">New board</button>`}
+        ${canReview ? `<button class="btn sm" data-act="an-review">Review this game</button>` : ""}</div>
+      <div class="row"><button class="btn ghost sm" data-act="an-copy-pgn">Copy PGN</button><button class="btn ghost sm" data-act="an-copy-fen">Copy FEN</button></div>
+      <details id="an-load"><summary class="small">Load a position or game (FEN or PGN)</summary><textarea id="an-load-t" aria-label="FEN or PGN" placeholder="Paste a FEN or a PGN here"></textarea><div class="row"><button class="btn sm" data-act="an-load">Load</button></div></details>`;
+    const cur = box.querySelector(".an-moves .cur"); if (cur) { const mv = box.querySelector(".an-moves"); mv.scrollTop = cur.offsetTop - mv.offsetTop - mv.clientHeight / 2; }
+    const ec = $("#an-eng"); if (ec) ec.addEventListener("change", (e) => { AN.engine = e.target.checked; if (!AN.engine) { stopLive(); $("#an-bar").hidden = true; } anAfter(false); });
+  }
+
+  /* --- course boards: play the line yourself, or wander off and explore */
+  let studyEx = null;
+  function courseBoardAt(L, ply) { const b = new E.Board(); for (let i = 0; i < ply; i++) b.push(b.parse(L.moves[i].san)); return b; }
+  function courseMove(m) {
+    const cc = byId.get(studyPos.c); if (!cc) return;
+    const L = cc.lines[studyPos.l];
+    if (!studyEx && studyPos.ply < L.moves.length) {
+      const b = courseBoardAt(L, studyPos.ply), exp = b.parse(L.moves[studyPos.ply].san);
+      if (m[0] === exp[0] && m[1] === exp[1] && (m[2] || "") === (exp[2] || "")) { const drag = CB.dragged; studyStep(L, studyPos.ply + 1); if (drag) studyAnim = false; CB.flash("ok"); return; }
+    }
+    if (!studyEx) studyEx = { base: studyPos.ply, board: courseBoardAt(L, studyPos.ply), sans: [], last: null };
+    moveSound(studyEx.board, m); studyEx.sans.push(studyEx.board.san(m)); studyEx.board.push(m); studyEx.last = [m[0], m[1]]; studyEx.anim = !CB.dragged;
+    renderCourse();
+  }
+
+  /* --- review boards: try your own moves, with the engine's opinion */
+  function rvExplore(m) {
+    const R = RV; if (!R) return;
+    if (!R.ex) R.ex = { base: R.ply, board: R.rp.pos[R.ply].board.copy(), sans: [], res: null };
+    const ex = R.ex; moveSound(ex.board, m); ex.sans.push(ex.board.san(m)); ex.board.push(m); ex.last = [m[0], m[1]]; ex.res = null; ex.anim = !RB.dragged;
+    rvBoard(); rvExEval(R);
+  }
+  function rvExEval(R) {
+    const ex = R.ex; if (!ex || !ex.board.moves().length) return;
+    const n = ex.sans.length;
+    liveEval(ex.board.fen(), (r) => { if (RV === R && R.ex === ex && ex.sans.length === n) { ex.res = r; rvBoard(); } }, { depth: 14, movetime: 2500, multipv: 1 });
+  }
+  function rvExUndo() {
+    const R = RV; if (!R || !R.ex) return;
+    const ex = R.ex;
+    if (ex.sans.length <= 1) { R.ex = null; stopLive(); rvBoard(); return; }
+    const b = R.rp.pos[ex.base].board.copy(), sans = ex.sans.slice(0, -1);
+    let last = null; for (const s2 of sans) { const m = b.parse(s2); last = [m[0], m[1]]; b.push(m); }
+    R.ex = { base: ex.base, board: b, sans, last, res: null };
+    rvBoard(); rvExEval(R);
+  }
+
+  /* ------------------------------------------------------------ Lichess puzzles, rated puzzles and Puzzle Rush */
+  // Lichess puzzle themes (public-domain puzzle database); descriptions are our own words
+  const LI_THEMES = [
+    ["fork", "Fork", "Motifs", "One piece attacks two targets at once."],
+    ["pin", "Pin", "Motifs", "A piece can't move without exposing something more valuable."],
+    ["skewer", "Skewer", "Motifs", "Hit a valuable piece so the one behind it falls."],
+    ["discoveredAttack", "Discovered attack", "Motifs", "Move one piece to unleash another."],
+    ["doubleCheck", "Double check", "Motifs", "Check with two pieces at once."],
+    ["hangingPiece", "Hanging piece", "Motifs", "Take what isn't protected."],
+    ["trappedPiece", "Trapped piece", "Motifs", "Win a piece with nowhere safe to go."],
+    ["sacrifice", "Sacrifice", "Motifs", "Give up material for something bigger."],
+    ["deflection", "Deflection", "Motifs", "Lure a defender away from its job."],
+    ["attraction", "Attraction", "Motifs", "Force a piece onto a fatal square."],
+    ["clearance", "Clearance", "Motifs", "Clear a square or line for another piece."],
+    ["interference", "Interference", "Motifs", "Cut the line between a piece and what it guards."],
+    ["intermezzo", "In-between move", "Motifs", "Slip in a stronger move first."],
+    ["quietMove", "Quiet move", "Motifs", "A calm move that sets up a threat."],
+    ["xRayAttack", "X-ray attack", "Motifs", "Attack through another piece."],
+    ["capturingDefender", "Capture the defender", "Motifs", "Remove the piece that protects the target."],
+    ["exposedKing", "Exposed king", "Motifs", "Punish a king with little cover."],
+    ["kingsideAttack", "Kingside attack", "Motifs", "Break through to a king castled short."],
+    ["queensideAttack", "Queenside attack", "Motifs", "Break through to a king castled long."],
+    ["attackingF2F7", "Attack on f2/f7", "Motifs", "Hit the weakest square next to the king."],
+    ["advancedPawn", "Advanced pawn", "Motifs", "Use a pawn close to promotion."],
+    ["promotion", "Promotion", "Motifs", "Turn a pawn into a new piece."],
+    ["defensiveMove", "Defensive move", "Motifs", "Find the move that holds the position."],
+    ["zugzwang", "Zugzwang", "Motifs", "Every move your opponent has makes it worse."],
+    ["mateIn1", "Mate in 1", "Checkmates", "Deliver mate in one move."],
+    ["mateIn2", "Mate in 2", "Checkmates", "Force mate in two moves."],
+    ["mateIn3", "Mate in 3", "Checkmates", "Force mate in three moves."],
+    ["mateIn4", "Mate in 4", "Checkmates", "Force mate in four moves."],
+    ["mateIn5", "Mate in 5+", "Checkmates", "Long forced mates."],
+    ["backRankMate", "Back-rank mate", "Checkmates", "Mate a king trapped behind its own pawns."],
+    ["smotheredMate", "Smothered mate", "Checkmates", "Knight mate against a king boxed in by its own pieces."],
+    ["anastasiaMate", "Anastasia's mate", "Checkmates", "Knight and rook trap the king on the edge."],
+    ["arabianMate", "Arabian mate", "Checkmates", "Knight and rook mate in the corner."],
+    ["hookMate", "Hook mate", "Checkmates", "Rook, knight and pawn hook around the king."],
+    ["bodenMate", "Boden's mate", "Checkmates", "Two bishops on crossing diagonals."],
+    ["doubleBishopMate", "Double bishop mate", "Checkmates", "Two bishops mate side by side."],
+    ["dovetailMate", "Dovetail mate", "Checkmates", "Queen mate with the king's escape squares blocked."],
+    ["opening", "Opening", "Phases", "Tactics in the first moves of the game."],
+    ["middlegame", "Middlegame", "Phases", "Tactics with most pieces still on the board."],
+    ["endgame", "Endgame", "Phases", "Few pieces left: precision matters."],
+    ["rookEndgame", "Rook endgame", "Phases", "Endgames with rooks and pawns."],
+    ["pawnEndgame", "Pawn endgame", "Phases", "Only kings and pawns."],
+    ["queenEndgame", "Queen endgame", "Phases", "Endgames with queens."],
+    ["bishopEndgame", "Bishop endgame", "Phases", "Endgames with bishops."],
+    ["knightEndgame", "Knight endgame", "Phases", "Endgames with knights."],
+    ["oneMove", "One-move puzzles", "Length", "Find just one move."],
+    ["short", "Short puzzles", "Length", "Two moves to find."],
+    ["long", "Long puzzles", "Length", "Three moves to find."],
+    ["veryLong", "Very long puzzles", "Length", "Four or more moves to find."],
+  ];
+  const LI_NAME = Object.fromEntries(LI_THEMES.map((t) => [t[0], t[1]]));
+  const SKIP_STAT = new Set(["opening", "middlegame", "endgame", "oneMove", "short", "long", "veryLong", "advantage", "crushing", "equality", "mate", "master", "masterVsMaster", "superGM"]);
+  // your own mistakes mapped onto Lichess themes, so weak spots can pull matching puzzles
+  const OWN2LI = { "hanging-piece": "hangingPiece", "ignored-threat": "defensiveMove", "allowed-mate": "mateIn2", fork: "fork", "missed-mate": "mateIn2", "free-material": "hangingPiece", "missed-fork": "fork", "missed-plan": "quietMove", tactic: "discoveredAttack", "missed-tactic": "sacrifice" };
+  const diffFor = (r) => (r < 1050 ? "easiest" : r < 1350 ? "easier" : r < 1650 ? "normal" : r < 1950 ? "harder" : "hardest");
+  const RUSH_TIERS = ["easiest", "easiest", "easiest", "easier", "easier", "easier", "easier", "normal", "normal", "normal", "normal", "normal", "harder", "harder", "harder", "harder", "harder", "harder", "hardest"];
+  let LP = null, LB = null, LI_OK = null, pzTab = "overview";
+
+  function liToPuzzle(o) {
+    try {
+      const b = new E.Board(); let last = null;
+      for (const san of String(o.game.pgn).split(" ")) { if (!san) continue; const m = moveFromSan(b, san); if (!m) return null; b.push(m); last = [m[0], m[1]]; }
+      const c = b.copy(); for (const u of o.puzzle.solution) { const m = RVW.uciMove(c, u); if (!m) return null; c.push(m); }
+      return { id: "li:" + o.puzzle.id, lid: o.puzzle.id, src: "li", start: b, last, side: b.white ? "w" : "b", sol: o.puzzle.solution.slice(), rating: o.puzzle.rating, themes: o.puzzle.themes || [] };
+    } catch (e) { return null; }
+  }
+  async function liBatch(angle, difficulty, nb) {
+    const r = await fetch(`https://lichess.org/api/puzzle/batch/${encodeURIComponent(angle || "mix")}?nb=${nb || 12}&difficulty=${difficulty || "normal"}`);
+    if (!r.ok) throw new Error("Lichess answered " + r.status);
+    const j = await r.json(); LI_OK = true;
+    return (j.puzzles || []).map(liToPuzzle).filter(Boolean);
+  }
+  // your own missed wins as exact-solution puzzles
+  function ownExact(filter) {
+    return allPuzzles().filter((p) => p.kind === "win" && p.line && p.line.length && (!filter || filter(p))).map((p) => {
+      const b = pzBoardAt(p); if (!b) return null;
+      const pb = p.k > 0 ? pzBoardAt({ g: p.g, k: p.k - 1 }) : null, pm = pb ? moveFromSan(pb, p.g.sans[p.k - 1]) : null;
+      return { id: "me:" + p.id, src: "me", ref: p, start: b, last: pm ? [pm[0], pm[1]] : null, side: p.side, sol: p.line.slice(), rating: p.D, themes: [OWN2LI[p.theme] || "middlegame"], opp: p.opp, date: p.g.date };
+    }).filter(Boolean);
+  }
+  function weakThemes() {
+    const score = new Map();
+    allPuzzles().forEach((p) => { const k = OWN2LI[p.theme]; if (k) score.set(k, (score.get(k) || 0) + 1); });
+    for (const [k, arr] of Object.entries(state.puz.lt || {})) if (arr.length >= 5) { const sr = arr.reduce((a, b) => a + b, 0) / arr.length; score.set(k, (score.get(k) || 0) + (1 - sr) * 8); }
+    const out = [...score.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).filter((k) => LI_NAME[k]).slice(0, 4);
+    return out.length ? out : ["hangingPiece", "fork", "mateIn2", "pin"];
+  }
+  function themeStat(k) { const a = (state.puz.lt || {})[k] || []; return { n: a.length, sr: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null }; }
+  function lpRecordThemes(p, ok) {
+    const lt = state.puz.lt || (state.puz.lt = {});
+    for (const t of p.themes) { if (SKIP_STAT.has(t) || !LI_NAME[t]) continue; const a = lt[t] || (lt[t] = []); a.push(ok ? 1 : 0); if (a.length > 30) a.shift(); }
+  }
+  function lpRate(p, ok) {
+    const P = state.puz, t = TODAY();
+    if (P.r == null) P.r = pzStartRating();
+    const exp = 1 / (1 + Math.pow(10, ((p.rating || P.r) - P.r) / 400)), K = P.n < 30 ? 32 : 16;
+    const delta = Math.round(K * ((ok ? 1 : 0) - exp));
+    P.r = clamp(P.r + delta, 100, 3300); P.n++;
+    const last = P.hist[P.hist.length - 1]; if (last && last[0] === t) last[1] = P.r; else P.hist.push([t, P.r]);
+    if (P.hist.length > 400) P.hist.splice(0, P.hist.length - 400);
+    P.ls = P.ls || { n: 0, ok: 0 }; P.ls.n++; if (ok) P.ls.ok++;
+    if (p.src === "me") { const it = state.puz.it[p.ref.id] || { e: 2.5, r: 0, i: 0, d: t, n: 0, ok: 0, last: -1 }; it.n++; if (ok) { it.ok++; it.i = it.r === 0 ? 1 : it.r === 1 ? 3 : Math.round(it.i * it.e); it.r++; it.d = t + it.i; } else { it.r = 0; it.i = 0; it.d = t + 1; } it.last = t; state.puz.it[p.ref.id] = it; }
+    const d = dayRec(); d.done++; if (ok) d.ok++;
+    touch();
+    return delta;
+  }
+
+  /* --- the runner */
+  async function lpFill() {
+    const L = LP; if (!L || L.loading) return;
+    L.loading = true;
+    try {
+      let batch = [];
+      const want = L.mode === "rush" ? RUSH_TIERS[Math.min(RUSH_TIERS.length - 1, L.fetched)] : diffFor(state.puz.r || pzStartRating());
+      const angle = L.angle || (L.source === "weak" ? L.weak[L.fetched % L.weak.length] : "mix");
+      if (LI_OK !== false && !L.onlyMine) {
+        try { batch = await liBatch(angle, want, L.mode === "rush" ? 4 : 10); }
+        catch (e) { if (LI_OK == null) LI_OK = false; }
+      }
+      if (L.source !== "theme" && (!batch.length || L.fetched % 3 === 1)) {
+        const mine = ownExact((p) => !L.used.has("me:" + p.id)).sort(() => Math.random() - 0.5).slice(0, batch.length ? 1 : 6);
+        batch = batch.concat(mine);
+      }
+      batch = batch.filter((p) => !L.used.has(p.id));
+      if (L.mode === "rush") batch.sort((a, b) => a.rating - b.rating);
+      L.queue.push(...batch); L.fetched++;
+      if (!batch.length) L.empty = (L.empty || 0) + 1;
+    } finally { L.loading = false; }
+  }
+  async function lpStart(o) {
+    stopLive();
+    LP = Object.assign({ mode: "rated", queue: [], used: new Set(), fetched: 0, cur: null, results: [], streak: 0, score: 0, strikes: 0, r0: state.puz.r }, o);
+    if (LP.source === "weak") LP.weak = weakThemes();
+    PZ = null; go("puzzles");
+    renderPuzzles();
+    await lpFill();
+    if (!LP.queue.length) await lpFill();
+    if (!LP.queue.length) { LP.cur = null; LP.error = LI_OK === false ? "Couldn't reach Lichess for puzzles" + (window.claude ? " (pages inside Claude can't contact other websites; use your GitHub Pages site)" : "") + ", and there are no puzzles from your own games yet." : "No puzzles found for that choice."; renderPuzzles(); return; }
+    if (LP.mode === "rush" && LP.secs) { LP.ends = Date.now() + LP.secs * 1000; LP.timer = setInterval(lpTick, 250); }
+    lpNext();
+  }
+  function lpTick() {
+    const L = LP; if (!L || L.over) return;
+    const left = Math.max(0, L.ends - Date.now());
+    const el = $("#lp-clock"); if (el) { el.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`; el.classList.toggle("low", left < 20000); }
+    if (left <= 0) lpEnd("Time's up");
+  }
+  function lpEnd(why) {
+    const L = LP; if (!L || L.over) return;
+    L.over = why; clearInterval(L.timer); LB.interactive = false;
+    if (L.mode === "rush") {
+      const key = L.rushKey, best = (state.puz.rush || (state.puz.rush = {}))[key] || 0;
+      L.newBest = L.score > best;
+      if (L.newBest) state.puz.rush[key] = L.score;
+      (state.puz.rushHist || (state.puz.rushHist = [])).push([TODAY(), key, L.score]);
+      if (state.puz.rushHist.length > 200) state.puz.rushHist.shift();
+      touch(); SND.play(L.newBest ? "ok" : "move");
+    }
+    renderLpSide();
+  }
+  async function lpNext() {
+    const L = LP; if (!L || L.over) return;
+    if (L.queue.length < 3) lpFill();
+    if (!L.queue.length) {
+      L.cur = null; renderLpSide();
+      await lpFill();
+      if (LP !== L) return;
+      if (!L.queue.length) { if (L.mode === "rush") lpEnd("No more puzzles"); else { L.error = "No more puzzles right now."; renderPuzzles(); } return; }
+    }
+    const p = L.queue.shift(); L.used.add(p.id);
+    L.cur = { p, board: p.start.copy(), step: 0, failed: false, hints: 0, done: false, last: p.last, msg: null, t0: Date.now() };
+    LB.interactive = true; LB.set(p.start.copy(), p.side, p.last, {});
+    renderLpSide();
+  }
+  function lpMove(m) {
+    const L = LP, c = L && L.cur; if (!c || c.done || c.busy || L.over) return;
+    const p = c.p, u = E.uci(m), before = c.board.copy(), after = before.copy(); after.push(m);
+    const mates = after.inCheck() && !after.moves().length;
+    const lastStep = c.step * 2 + 1 >= p.sol.length;
+    const ok = u === p.sol[c.step * 2] || (lastStep && mates);
+    moveSound(before, m);
+    LB.interactive = false; LB.set(after.copy(), p.side, [m[0], m[1]], { anim: !LB.dragged });
+    if (ok) {
+      c.board = after;
+      if (lastStep || mates) return lpSolved();
+      c.busy = true; c.msg = { kind: "ok", text: "Correct! Keep going." }; renderLpSide();
+      setTimeout(() => {
+        if (LP !== L || L.cur !== c) return;
+        const rm = RVW.uciMove(c.board, p.sol[c.step * 2 + 1]); if (!rm) return lpSolved();
+        moveSound(c.board, rm); c.board.push(rm); c.last = [rm[0], rm[1]]; c.step++; c.busy = false;
+        LB.interactive = true; LB.set(c.board.copy(), p.side, c.last, { anim: true });
+        renderLpSide();
+      }, L.mode === "rush" ? 260 : 420);
+      return;
+    }
+    LB.flash("no"); SND.play("bad");
+    if (L.mode === "rush") {
+      c.done = true; L.strikes++; L.results.push({ p, ok: false });
+      const exp = RVW.uciMove(before, p.sol[c.step * 2]);
+      setTimeout(() => { if (LP !== L) return; LB.set(before.copy(), p.side, c.last, exp ? { arrows: [{ from: exp[0], to: exp[1], color: "rgba(64,150,80,.9)" }] } : {}); }, 350);
+      renderLpSide();
+      setTimeout(() => { if (LP !== L) return; if (L.strikes >= 3) lpEnd("Three strikes"); else lpNext(); }, 1100);
+      return;
+    }
+    if (!c.failed) { c.failed = true; L.streak = 0; c.delta = lpRate(p, false); lpRecordThemes(p, false); L.results.push({ p, ok: false, delta: c.delta }); }
+    c.msg = { kind: "no", text: "That's not it. Try again, or see the solution." };
+    renderLpSide();
+    setTimeout(() => { if (LP === L && L.cur === c && !c.done) { LB.interactive = true; LB.set(c.board.copy(), p.side, c.last, {}); } }, 700);
+  }
+  function lpSolved() {
+    const L = LP, c = L.cur, p = c.p; c.done = true; c.busy = false; LB.interactive = false; LB.flash("ok"); SND.play("ok");
+    if (L.mode === "rush") {
+      L.score++; L.results.push({ p, ok: true }); renderLpSide();
+      setTimeout(() => { if (LP === L && !L.over) lpNext(); }, 380);
+      return;
+    }
+    if (!c.failed && !c.hints) { L.streak++; c.delta = lpRate(p, true); lpRecordThemes(p, true); L.results.push({ p, ok: true, delta: c.delta }); }
+    else if (!c.failed) { c.delta = lpRate(p, false); lpRecordThemes(p, false); L.results.push({ p, ok: false, delta: c.delta }); }
+    c.msg = { kind: "ok", text: c.failed || c.hints ? "Solved, with help." : "Solved!" };
+    renderLpSide();
+    if (state.settings.autoNext && !c.failed && !c.hints) c.auto = setTimeout(() => { if (LP === L && L.cur === c) lpNext(); }, 1500);
+  }
+  function lpHint() {
+    const L = LP, c = L && L.cur; if (!c || c.done || L.mode === "rush") return;
+    c.hints++;
+    const exp = RVW.uciMove(c.board, c.p.sol[c.step * 2]);
+    if (exp) LB.set(c.board.copy(), c.p.side, c.last, { marks: { [exp[0]]: "hint" } });
+    if (!c.failed && c.hints === 1) { c.delta = lpRate(c.p, false); lpRecordThemes(c.p, false); c.failed = true; L.streak = 0; L.results.push({ p: c.p, ok: false, delta: c.delta }); }
+    c.msg = { kind: "info", text: `Hint: move the ${RVW.PIECE[c.board.b[exp ? exp[0] : 0].toLowerCase()] || "piece"} on ${exp ? E.sqName(exp[0]) : "?"}.` };
+    renderLpSide();
+  }
+  function lpShow() {
+    const L = LP, c = L && L.cur; if (!c || c.done || L.mode === "rush") return;
+    if (!c.failed) { c.failed = true; L.streak = 0; c.delta = lpRate(c.p, false); lpRecordThemes(c.p, false); L.results.push({ p: c.p, ok: false, delta: c.delta }); }
+    c.done = true; LB.interactive = false;
+    const rest = c.p.sol.slice(c.step * 2); let b = c.board.copy(), i = 0;
+    c.msg = { kind: "no", text: `Solution: ${E.numbered(RVW.playLine(c.board, rest, 12).sans, (c.board.fullmove - 1) * 2 + (c.board.white ? 0 : 1))}` };
+    renderLpSide();
+    const tick = () => { if (LP !== L || L.cur !== c || i >= rest.length) return; const m = RVW.uciMove(b, rest[i]); if (!m) return; moveSound(b, m); b.push(m); i++; LB.set(b.copy(), c.p.side, [m[0], m[1]], { anim: true }); setTimeout(tick, 700); };
+    setTimeout(tick, 300);
+  }
+  function renderLpSide() {
+    const L = LP, box = $("#lp-side"), top = $("#lp-top"); if (!L || !box) return;
+    const R = state.puz.r;
+    if (L.mode === "rush") {
+      const left = L.ends ? Math.max(0, L.ends - Date.now()) : null;
+      top.innerHTML = `<div class="rush-top"><div><small>${esc(L.title)}</small><b id="lp-clock" class="${left != null && left < 20000 ? "low" : ""}">${left == null ? "&#8734;" : `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`}</b></div><div><small>Score</small><b>${L.score}</b></div><div><small>Strikes</small><b class="strikes">${[0, 1, 2].map((i) => `<i class="${i < L.strikes ? "on" : ""}">&#10005;</i>`).join("")}</b></div></div>`;
+      if (L.over) {
+        const best = (state.puz.rush || {})[L.rushKey] || 0;
+        box.innerHTML = `<h3>${esc(L.over)}</h3><p class="big">${L.score}</p><p>${L.newBest ? "New personal best!" : `Your best in this mode: ${best}.`}</p>
+          <div class="rush-res">${L.results.map((x) => `<span class="${x.ok ? "ok" : "no"}" title="${esc((x.p.rating || "") + " " + (x.p.themes || []).map((t) => LI_NAME[t] || t).join(", "))}">${x.ok ? "&#10003;" : "&#10005;"}</span>`).join("")}</div>
+          ${L.results.some((x) => !x.ok) ? `<h4>Missed puzzles</h4><ul class="plain small">${L.results.filter((x) => !x.ok).slice(0, 8).map((x) => `<li>${x.p.rating ? `Rated ${x.p.rating}` : "Your game"}${x.p.themes.length ? " - " + esc(x.p.themes.filter((t) => LI_NAME[t] && !SKIP_STAT.has(t)).map((t) => LI_NAME[t]).join(", ")) : ""} <button class="btn ghost sm" data-act="lp-look" data-id="${esc(x.p.id)}">Look again</button></li>`).join("")}</ul>` : ""}
+          <div class="row"><button class="btn" data-act="lp-again">Play again</button><button class="btn ghost" data-act="lp-hub">Back to puzzles</button></div>`;
+        return;
+      }
+      const c = L.cur;
+      box.innerHTML = `<p class="who">${c ? (c.p.side === "w" ? "White" : "Black") + " to play" : "Loading puzzles..."}</p>${c ? `<p class="small">Puzzle ${L.results.length + 1}${c.p.rating ? ` - rated ${c.p.rating}` : ""}${c.p.src === "me" ? " - from your game" : ""}</p>` : ""}
+        <div class="rush-res">${L.results.map((x) => `<span class="${x.ok ? "ok" : "no"}">${x.ok ? "&#10003;" : "&#10005;"}</span>`).join("")}</div>
+        <div class="row"><button class="btn ghost sm" data-act="lp-end">End run</button></div>`;
+      return;
+    }
+    const delta = R != null && L.r0 != null ? R - L.r0 : 0;
+    top.innerHTML = `<div class="rush-top rated"><div><small>Puzzle rating</small><b>${R != null ? R : "-"}</b>${L.cur && L.cur.delta != null ? `<span class="dl ${L.cur.delta >= 0 ? "up" : "dn"}">${L.cur.delta >= 0 ? "+" : ""}${L.cur.delta}</span>` : ""}</div><div><small>This session</small><b>${delta >= 0 ? "+" : ""}${delta}</b></div><div><small>Streak</small><b>${L.streak}</b></div></div>`;
+    if (L.error) { box.innerHTML = `<p>${esc(L.error)}</p><div class="row"><button class="btn ghost" data-act="lp-hub">Back to puzzles</button></div>`; return; }
+    const c = L.cur;
+    if (!c) { box.innerHTML = `<p>Loading puzzles...</p>`; return; }
+    const p = c.p, th = p.themes.filter((t) => LI_NAME[t] && !SKIP_STAT.has(t));
+    box.innerHTML = `<p class="ctx">${esc(L.title)}${p.rating ? ` - puzzle rated ${p.rating}` : ""}</p>
+      <p class="who">${p.side === "w" ? "White" : "Black"} to play</p>
+      ${p.src === "me" ? `<p class="small">From your game vs ${esc(p.opp || "")}${p.date ? " (" + esc(p.date) + ")" : ""}: the win you missed.</p>` : ""}
+      <div class="fb ${c.msg ? esc(c.msg.kind) : ""}"><p>${esc(c.msg ? c.msg.text : "Find the best move.")}${c.done && c.delta != null ? ` <b class="dl ${c.delta >= 0 ? "up" : "dn"}">${c.delta >= 0 ? "+" : ""}${c.delta}</b>` : ""}</p>${c.done && th.length ? `<p class="why">Themes: ${esc(th.map((t) => LI_NAME[t]).join(", "))}</p>` : ""}</div>
+      <div class="row tools">${c.done ? `<button class="btn" data-act="lp-next" id="lp-next">Next puzzle</button><button class="btn ghost" data-act="lp-analyse">Analyse</button>${p.lid ? `<a class="btn ghost" href="https://lichess.org/training/${esc(p.lid)}" target="_blank" rel="noopener">On Lichess</a>` : ""}` : `<button class="btn ghost" data-act="lp-hint">Hint</button><button class="btn ghost" data-act="lp-show">Solution</button>`}</div>
+      <p class="small">${L.results.filter((x) => x.ok).length} solved of ${L.results.length} this session. A wrong move or a hint costs rating, even if you then solve it.</p>
+      <p class="small rc-tip">Right-click squares to mark them, or right-drag to draw arrows.</p>`;
+    const nb = $("#lp-next"); if (nb) nb.focus({ preventScroll: true });
+  }
+  function rushStart(type, source, theme) {
+    const secs = type === "3m" ? 180 : type === "5m" ? 300 : 0;
+    const srcName = source === "weak" ? "My weak themes" : source === "theme" ? LI_NAME[theme] || theme : "Mixed";
+    lpStart({ mode: "rush", secs, source, angle: source === "theme" ? theme : null, rushKey: `${type}:${source === "theme" ? theme : source}`, title: `${type === "survival" ? "Survival" : type === "3m" ? "3 minutes" : "5 minutes"} - ${srcName}` });
+  }
+
+  /* ------------------------------------------------------------ getting started, games archive, openings explorer, shortcuts */
+  function renderStart() {
+    const el = $("#t-start-list"); if (!el) return;
+    const reviewed = REV.list.filter((g) => g.me).length, total = lastAnalysis ? lastAnalysis.an.games.length : 0;
+    const steps = [
+      { done: !!lastAnalysis, title: "Get your games", text: lastAnalysis ? `${total} games from ${esc(lastAnalysis.an.user)} loaded.` : "Type your Chess.com or Lichess username on My games.", act: `<a class="btn sm" href="#games">Get my games</a>` },
+      { done: total > 0 && reviewed >= Math.min(total, 10), title: "Analyse them", text: reviewed ? `${reviewed} of ${total || reviewed} analysed.` : "Stockfish finds your blunders, misses and brilliant moves.", act: `<button class="btn sm" data-act="all-go">Analyse all</button>` },
+      { done: enabledCourses().length > 0, title: "Pick your openings", text: enabledCourses().length ? `${enabledCourses().length} course${enabledCourses().length === 1 ? "" : "s"} in daily practice.` : "Add one course for White and one for Black.", act: `<a class="btn sm" href="#courses">Courses</a>` },
+      { done: (state.puz.n || 0) > 0, title: "Solve puzzles", text: state.puz.n ? `Puzzle rating ${state.puz.r}.` : "Rated puzzles, Puzzle Rush and your own mistakes.", act: `<a class="btn sm" href="#puzzles">Puzzles</a>` },
+    ];
+    const left = steps.filter((x) => !x.done).length;
+    $("#t-startbox").hidden = !left || state.settings.hideStart;
+    el.innerHTML = steps.map((x, i) => `<li class="${x.done ? "done" : ""}"><span class="ck" aria-hidden="true">${x.done ? "&#10003;" : i + 1}</span><div><b>${x.title}</b><small>${x.text}</small></div>${x.done ? "" : x.act}</li>`).join("");
+  }
+
+  let GL = { q: "", res: "all", col: "all", todo: false, show: 50 };
+  function renderGmList() {
+    const box = $("#gm-list"); if (!box || !lastAnalysis) return;
+    const q = GL.q.toLowerCase();
+    const rows = recentImported().filter((g) => (GL.res === "all" || g.res === GL.res) && (GL.col === "all" || g.color === GL.col) &&
+      (!q || (`${g.white} ${g.black} ${g.op} ${g.date}`).toLowerCase().includes(q)));
+    const withRv = rows.map((g) => { const meta = metaFromImport(g), id = gameId(meta), rv = findReview(id); return { g, id, rv }; }).filter((x) => !GL.todo || !x.rv);
+    const shown = withRv.slice(0, GL.show);
+    box.querySelector("#gl-body").innerHTML = shown.length ? `<div class="scroll"><table class="stack gl"><thead><tr><th>Opponent</th><th>Date</th><th>Colour</th><th>Result</th><th>Opening</th><th>Accuracy</th><th></th></tr></thead><tbody>${shown.map(({ g, id, rv }) => {
+      const opp = g.color === "w" ? g.black : g.white, a = rv && rv.acc ? rv.acc[g.color] : null;
+      return `<tr><td>${esc(opp)}${g.or ? ` <small>(${g.or})</small>` : ""}</td><td>${esc(g.date || "-")}</td><td>${g.color === "w" ? "White" : "Black"}</td><td><span class="res r-${g.res}">${g.res === "W" ? "Win" : g.res === "L" ? "Loss" : "Draw"}</span></td><td>${esc(familyOf(g.op))}</td><td>${a != null ? a.toFixed(0) + "%" : "-"}</td><td><button class="btn ${rv ? "ghost" : ""} sm" data-act="rv-open-imp" data-id="${esc(id)}">${rv ? "Open" : "Review"}</button></td></tr>`;
+    }).join("")}</tbody></table></div>${withRv.length > GL.show ? `<div class="row"><button class="btn ghost sm" data-act="gl-more">Show more (${withRv.length - GL.show} left)</button></div>` : ""}` : `<p class="empty">No games match.</p>`;
+    box.querySelector("#gl-count").textContent = `${withRv.length} game${withRv.length === 1 ? "" : "s"}`;
+    $$("#gl-res button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === GL.res));
+    $$("#gl-col button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === GL.col));
+    $("#gl-todo").checked = GL.todo;
+  }
+
+  let EXP = { color: "w", path: [] }, XB = null;
+  function expNext() {
+    const games = lastAnalysis ? lastAnalysis.an.games.filter((g) => g.color === EXP.color) : [], p = EXP.path, n = p.length;
+    const here = games.filter((g) => g.sans.length >= n && p.every((s, i) => g.sans[i] === s));
+    const nx = new Map();
+    here.forEach((g) => { const s2 = g.sans[n]; if (!s2) return; if (!nx.has(s2)) nx.set(s2, perf()); addPerf(nx.get(s2), g); });
+    return { here, next: [...nx.entries()].sort((a, b) => b[1].n - a[1].n) };
+  }
+  function renderExplorer() {
+    const box = $("#gm-explore"); if (!box || !lastAnalysis) return;
+    const { here, next } = expNext();
+    const b = new E.Board(); let last = null;
+    for (const s2 of EXP.path) { const m = moveFromSan(b, s2); if (!m) break; last = [m[0], m[1]]; b.push(m); }
+    XB.interactive = true; XB.set(b, EXP.color, last, {});
+    let opening = ""; { const c = new E.Board(), idx = nameIndex(); for (const s2 of EXP.path) { const m = moveFromSan(c, s2); if (!m) break; c.push(m); const h = idx.get(c.epd()); if (h) opening = h.name; } }
+    const tot = perf(); here.forEach((g) => addPerf(tot, g));
+    const mine = (EXP.path.length % 2 === 0) === (EXP.color === "w");
+    $$("#xp-col button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === EXP.color));
+    box.querySelector("#xp-path").innerHTML = EXP.path.length ? `${esc(E.numbered(EXP.path))}${opening ? ` <small>- ${esc(opening)}</small>` : ""}` : "Starting position";
+    box.querySelector("#xp-sum").textContent = here.length ? `${here.length} of your games reached this position: you scored ${Math.round(score(tot))}% (${tot.w} won, ${tot.d} drawn, ${tot.l} lost). ${mine ? "Your moves here:" : "Your opponents' replies here:"}` : "None of your games reached this position.";
+    box.querySelector("#xp-rows").innerHTML = next.length ? next.slice(0, 14).map(([s2, p]) => {
+      const w = 100 * p.w / p.n, d = 100 * p.d / p.n, l = 100 - w - d;
+      return `<li><button class="xrow" data-act="xp-go" data-s="${esc(s2)}"><b>${esc(s2)}</b><span class="nm">${p.n}</span><span class="wdl" title="${p.w} won, ${p.d} drawn, ${p.l} lost"><i class="w" style="width:${w.toFixed(1)}%"></i><i class="d" style="width:${d.toFixed(1)}%"></i><i class="l" style="width:${l.toFixed(1)}%"></i></span><span class="sc">${Math.round(score(p))}%</span></button></li>`;
+    }).join("") : `<li class="empty">No more moves from your games here.</li>`;
+  }
+  function expMove(m) {
+    const b = XB.board, san = b.san(m), { next } = expNext();
+    if (next.some(([s2]) => E.cleanSan(s2) === E.cleanSan(san))) { EXP.path.push(next.find(([s2]) => E.cleanSan(s2) === E.cleanSan(san))[0]); moveSound(b, m); renderExplorer(); }
+    else { XB.flash("no"); toast(`You've never had ${san} on the board here. Try one of the listed moves.`); renderExplorer(); }
+  }
+  function showKeys() { $("#keys-help").hidden = false; $("#keys-close").focus(); }
+
   /* ------------------------------------------------------------ rendering */
   let route = "today", lastAnalysis = null;
-  const views = ["today", "courses", "practice", "games", "review", "puzzles", "progress", "prefs", "quiz"];
+  const views = ["today", "courses", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
   function go(r) { if (location.hash !== "#" + r) { location.hash = r; } else render(); }
   function readRoute() { const h = (location.hash || "").slice(1); route = h && (views.includes(h) || h.startsWith("course-")) ? h : "today"; }
   window.addEventListener("hashchange", () => { readRoute(); render(); });
@@ -1693,11 +2476,12 @@
   function render() {
     document.body.dataset.board = state.settings.theme;
     if (route !== "puzzles" && PZ && PZ.finished) PZ = null;
+    if (route !== "puzzles" && LP) { if (LP.mode === "rush" && !LP.over) lpEnd("Run ended"); clearInterval(LP.timer); LP = null; }
     $$(".nav a").forEach((a) => a.setAttribute("aria-current", (route === a.getAttribute("href").slice(1) || (route.startsWith("course-") && a.getAttribute("href") === "#courses")) ? "page" : "false"));
     $$(".view").forEach((v) => (v.hidden = true));
     const name = route.startsWith("course-") ? "course" : route;
     const v = $("#v-" + name); if (v) v.hidden = false;
-    ({ today: renderToday, courses: renderCourses, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
+    ({ today: renderToday, courses: renderCourses, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
   }
 
@@ -1709,6 +2493,7 @@
   }
 
   function renderToday() {
+    renderStart();
     const due = dueIds().length, fresh = Math.min(newLeft(), newIds(null, 999).length), d = dayRec();
     const en = enabledCourses();
     $("#t-due").textContent = due; $("#t-new").textContent = fresh; $("#t-streak").textContent = streak();
@@ -1733,8 +2518,9 @@
     $("#t-ootd").innerHTML = `<p class="small">Opening of the day</p><h3>${esc(o.cc.course.name)}: ${esc(o.L.name)}</h3><p class="mv">${esc(E.numbered(o.L.moves.map((m) => m.san)))}</p><p>${esc(o.cc.course.blurb)}</p><button class="btn ghost" data-act="study" data-c="${esc(o.cc.course.id)}" data-l="${o.L.idx}">Study this line</button>`;
     heatmap($("#t-heat"), 18);
     const pzl = allPuzzles(), pzDueN = pzl.filter((p) => pzDue(p)).length, pzNew = pzl.filter((p) => !pzItem(p.id) && p.kind !== "fame").length;
-    $("#t-pz").innerHTML = pzl.length ? `<h3>Puzzles from your games</h3><p>${pzDueN} due, ${pzNew} new${state.puz.r != null ? ` - your puzzle rating is <b>${state.puz.r}</b>` : ""}.</p><p class="small">Blunder checks, missed wins and your own best moves.</p><button class="btn ghost" data-act="pz-daily">Solve today's puzzles</button>`
-      : `<h3>Puzzles from your games</h3><p>Review your games and every blunder and missed win turns into a puzzle made for you.</p><a class="btn ghost" href="#review">Review my games</a>`;
+    const rbest = (state.puz.rush || {})["3m:mix"] || 0;
+    $("#t-pz").innerHTML = `<h3>Puzzles</h3><p>${state.puz.r != null ? `Puzzle rating <b>${state.puz.r}</b>` : "No puzzle rating yet"}${rbest ? ` - Puzzle Rush best ${rbest}` : ""}.</p><p class="small">${pzl.length ? `From your games: ${pzDueN} due, ${pzNew} new.` : "Review your games and your blunders and missed wins become puzzles too."}</p>
+      <div class="row"><button class="btn ghost" data-act="lp-rated">Rated puzzles</button><button class="btn ghost" data-act="rush-go" data-t="3m">Puzzle Rush</button>${pzl.length ? `<button class="btn ghost" data-act="pz-daily">From my games</button>` : ""}</div>`;
     const qd = state.quiz[dayKey(TODAY())];
     $("#t-quiz").textContent = qd && qd.done ? `Today's quiz: ${qd.score}/5. New questions tomorrow.` : "Five positions from famous openings. Can you name them?";
   }
@@ -1784,6 +2570,7 @@
 
   let studyPos = { c: null, l: 0, ply: 0 }, studyAnim = false;
   function studyStep(L, np) {
+    studyEx = null;
     if (np === studyPos.ply + 1) { const b = new E.Board(); for (let i = 0; i < studyPos.ply; i++) b.push(b.parse(L.moves[i].san)); moveSound(b, b.parse(L.moves[studyPos.ply].san)); studyAnim = true; }
     studyPos.ply = np; renderCourse();
   }
@@ -1802,12 +2589,20 @@
     $("#co-lines").innerHTML = cc.lines.map((x, i) => `<li><button class="ln ${i === studyPos.l ? "cur" : ""}" data-act="pick-line" data-l="${i}"><b>${esc(x.name)}</b><small>${x.side === "w" ? "White" : "Black"} - ${Math.ceil(x.moves.length / 2)} moves</small></button></li>`).join("");
     const b = new E.Board(); let last = null;
     for (let i = 0; i < studyPos.ply; i++) { const m = b.parse(L.moves[i].san); last = [m[0], m[1]]; b.push(m); }
-    CB.interactive = false; CB.set(b, L.side, last, { anim: studyAnim }); studyAnim = false;
+    CB.interactive = true;
+    if (studyEx) { CB.set(studyEx.board.copy(), L.side, studyEx.last, { anim: studyEx.anim }); studyEx.anim = false; }
+    else CB.set(b, L.side, last, { anim: studyAnim });
+    studyAnim = false;
     $("#co-title").textContent = L.name;
     $("#co-moves").innerHTML = L.moves.map((m, i) => `${i % 2 === 0 ? `<span class="num">${i / 2 + 1}.</span>` : ""}<button class="mv ${i === studyPos.ply - 1 ? "cur" : ""} ${(i % 2 === 0) === (L.side === "w") && i >= L.start ? "mine" : ""}" data-act="jump" data-p="${i + 1}">${esc(m.san)}</button>`).join(" ");
     const cm = studyPos.ply > 0 ? L.moves[studyPos.ply - 1].comment : "";
     $("#co-comment").textContent = studyPos.ply === 0 ? (L.start ? `Starts after ${E.numbered(L.moves.slice(0, L.start).map((m) => m.san))}. Use the arrows to step through.` : "Use the arrows (or your arrow keys) to step through the line.") : (cm || "");
     $("#co-step").textContent = `${studyPos.ply}/${L.moves.length}`;
+    if (studyEx) {
+      const nextMv = studyEx.base < L.moves.length ? L.moves[studyEx.base].san : "";
+      $("#co-comment").innerHTML = `<b>Your own line:</b> ${esc(E.numbered(studyEx.sans, studyEx.base))}${nextMv ? `. The course plays <b>${esc(E.numbered([nextMv], studyEx.base))}</b> here.` : "."}
+        <span class="row"><button class="btn sm" data-act="co-ex-back">Back to the line</button><button class="btn ghost sm" data-act="co-ex-analyse">Check it on the analysis board</button></span>`;
+    }
   }
 
   function renderPractice() {
@@ -1815,7 +2610,7 @@
     if (!S) {
       $("#p-title").textContent = "Practice";
       BV.interactive = false; BV.set(new E.Board(), "w", null, {});
-      box.innerHTML = `<p>No session running.</p><button class="btn" data-act="daily">Start today's practice</button>`;
+      box.innerHTML = `<h3>No practice running</h3><p>Start today's practice to drill your courses, or open the analysis board to move pieces freely and play the computer.</p><div class="row"><button class="btn" data-act="daily">Start today's practice</button><a class="btn ghost" href="#analysis">Analysis board and play</a></div>`;
       return;
     }
     $("#p-title").textContent = S.title;
@@ -1897,6 +2692,8 @@
 
   function renderGames() {
     renderGmSite();
+    $("#gm-explore").hidden = !lastAnalysis; $("#gm-list").hidden = !lastAnalysis;
+    if (lastAnalysis) { renderExplorer(); renderGmList(); }
     const r = lastAnalysis, out = $("#gm-out");
     if (state.profile && !r) {
       const p = state.profile;
@@ -1927,7 +2724,7 @@
       <section class="panel"><h3>Turn your games into training</h3><p>Build a course from your own most-played lines so your usual moves become automatic.</p>
         <button class="btn" data-act="build-mine">Build "My repertoire" course</button></section>
       <section class="panel"><h3>Check your games for blunders and brilliant moves</h3><p>Game review runs Stockfish over every move: accuracy, best moves, blunders and the chances you missed. Your mistakes become practice positions.</p>
-        <div class="row"><a class="btn" href="#review">Open game review</a><button class="btn ghost" data-act="rv-scan-go">Scan my latest 10 games</button></div></section>`;
+        <div class="row"><button class="btn" data-act="all-go">Analyse all my games</button><a class="btn ghost" href="#review">Open game review</a></div><p class="small">It runs in the background: keep using the app or another tab, and you'll see progress at the top.</p></section>`;
   }
 
   /* ------------------------------------------------------------ events */
@@ -1936,7 +2733,7 @@
     if (nav) {
       const h = nav.getAttribute("href");
       if (h === "#review" && RV && route === "review") { RV = null; render(); }
-      if (h === "#puzzles" && PZ && route === "puzzles") { PZ = null; render(); }
+      if (h === "#puzzles" && (PZ || LP) && route === "puzzles") { PZ = null; if (LP) clearInterval(LP.timer); LP = null; render(); }
     }
     const el = e.target.closest("[data-act]"); if (!el) return;
     const a = el.dataset.act;
@@ -1944,8 +2741,30 @@
     else if (a === "toggle") { const id = el.dataset.c; state.enabled[id] = !state.enabled[id]; touch(); toast(state.enabled[id] ? "Added to daily practice" : "Removed from daily practice"); render(); }
     else if (a === "course-practice") startCourse(el.dataset.c);
     else if (a === "study") { studyPos = { c: el.dataset.c, l: +el.dataset.l, ply: 0 }; go("course-" + el.dataset.c); }
-    else if (a === "pick-line") { const cc = byId.get(studyPos.c); studyPos.l = +el.dataset.l; studyPos.ply = cc.lines[studyPos.l].start || 0; renderCourse(); }
-    else if (a === "jump") { studyPos.ply = +el.dataset.p; renderCourse(); }
+    else if (a === "pick-line") { const cc = byId.get(studyPos.c); studyPos.l = +el.dataset.l; studyPos.ply = cc.lines[studyPos.l].start || 0; studyEx = null; renderCourse(); }
+    else if (a === "jump") { studyPos.ply = +el.dataset.p; studyEx = null; renderCourse(); }
+    else if (a === "co-ex-back") { studyEx = null; renderCourse(); }
+    else if (a === "co-ex-analyse") { const L = byId.get(studyPos.c).lines[studyPos.l]; const sans = L.moves.slice(0, studyEx ? studyEx.base : studyPos.ply).map((m) => m.san).concat(studyEx ? studyEx.sans : []); openAnalysis({ sans, orient: L.side, note: `From the course line "${L.name}".` }); }
+    else if (a === "an-go") anGo(+el.dataset.p);
+    else if (a === "an-step") anGo((AN ? AN.ply : 0) + (+el.dataset.d));
+    else if (a === "an-flip") { if (AN) { AN.orient = AN.orient === "w" ? "b" : "w"; renderAnalysis(); } }
+    else if (a === "an-back") anTakeBack();
+    else if (a === "an-reset") openAnalysis({});
+    else if (a === "an-mode") {
+      if (!AN) newAnalysis();
+      if (el.dataset.m === "play") { AN.setup = true; stopLive(); renderAnalysis(); }
+      else { if (AN.setup) AN.setup = false; else if (AN.play) { AN.play = null; AN.mode = "analyse"; AN.engine = true; AN.resigned = null; } anAfter(false); }
+    }
+    else if (a === "an-side") { state.settings.botSide = el.dataset.s; touch(); renderAnalysis(); }
+    else if (a === "an-start") { const sd = state.settings.botSide || "w", side = sd === "r" ? (Math.random() < 0.5 ? "w" : "b") : sd; openAnalysis({ play: { side, level: clamp(+state.settings.botLevel || 4, 1, 10) } }); }
+    else if (a === "an-resign") { if (AN && AN.play && !AN.over) { const win = AN.play.side === "w" ? "b" : "w"; AN.resigned = { res: win === "w" ? "1-0" : "0-1", why: "resignation", win }; anAfter(true); } }
+    else if (a === "an-copy-pgn") { if (AN) anCopy(anPgn(), "PGN"); }
+    else if (a === "an-copy-fen") { if (AN) anCopy(anBoard().fen(), "FEN"); }
+    else if (a === "an-load") anLoad();
+    else if (a === "an-review") anReview();
+    else if (a === "rv-ex-back") { if (RV) { RV.ex = null; stopLive(); rvBoard(); } }
+    else if (a === "rv-ex-undo") rvExUndo();
+    else if (a === "rv-analyse") { if (RV) { const sans = RV.rp.moves.slice(0, RV.ex ? RV.ex.base : RV.ply).map((x) => x.san).concat(RV.ex ? RV.ex.sans : []); openAnalysis({ sans, orient: RB.orient, note: `From ${RV.meta.white} vs ${RV.meta.black}.` }); } }
     else if (a === "step") { const L = byId.get(studyPos.c).lines[studyPos.l]; const np = clamp(studyPos.ply + (+el.dataset.d), 0, L.moves.length); studyStep(L, np); }
     else if (a === "drill") startLine(studyPos.c, studyPos.l);
     else if (a === "line-again") startLine(S.cc.course.id, S.li);
@@ -1976,7 +2795,22 @@
     else if (a === "theme") { state.settings.theme = el.dataset.t; touch(); render(); }
     else if (a === "gm-site") { state.settings.site = el.dataset.s; touch(); renderGmSite(); const u = (state.settings.users || {})[el.dataset.s]; $("#gm-user").value = u || ""; $("#gm-fetchst").innerHTML = ""; }
     else if (a === "gm-fetch") { if (RUN_IMPORT) fetchMyGames(RUN_IMPORT); }
+    else if (a === "gl-res") { GL.res = el.dataset.v; GL.show = 50; renderGmList(); }
+    else if (a === "gl-col") { GL.col = el.dataset.v; GL.show = 50; renderGmList(); }
+    else if (a === "gl-more") { GL.show += 100; renderGmList(); }
+    else if (a === "xp-go") { EXP.path.push(el.dataset.s); renderExplorer(); }
+    else if (a === "xp-col") { EXP.color = el.dataset.v; EXP.path = []; renderExplorer(); }
+    else if (a === "xp-back") { EXP.path.pop(); renderExplorer(); }
+    else if (a === "xp-reset") { EXP.path = []; renderExplorer(); }
+    else if (a === "xp-analyse") openAnalysis({ sans: EXP.path.slice(), orient: EXP.color, note: "From your opening explorer." });
+    else if (a === "start-hide") { state.settings.hideStart = true; touch(); renderStart(); }
+    else if (a === "keys") showKeys();
+    else if (a === "keys-close") $("#keys-help").hidden = true;
     else if (a === "rv-go") rvGo(+el.dataset.p);
+    else if (a === "rv-golook") { if (RV) { RV.tab = "moves"; rvGo(+el.dataset.p); } }
+    else if (a === "rv-tab") { if (RV) { RV.tab = el.dataset.t; renderRvGame(); } }
+    else if (a === "rv-start") { if (RV) { RV.tab = "moves"; rvGo(0); } }
+    else if (a === "rv-key") rvKey(+el.dataset.d);
     else if (a === "rv-step") { if (RV) rvGo(RV.ply + (+el.dataset.d)); }
     else if (a === "rv-flip") { if (RV) { RV.flip = !RV.flip; rvBoard(); } }
     else if (a === "rv-close") { e.preventDefault(); RV = null; go("review"); }
@@ -1985,7 +2819,7 @@
     else if (a === "rv-deeper") { if (RV) { if (state.settings.reviewStrength !== "deep") { state.settings.reviewStrength = state.settings.reviewStrength === "fast" ? "standard" : "deep"; touch(); } startAnalysis(RV); } }
     else if (a === "rv-me") { if (RV) { RV.meta.me = el.dataset.c; RV.desc = []; if (RV.rv) storeReview(RV); renderRvGame(); } }
     else if (a === "rv-best") { if (RV) { RV.view = RV.view === "best" ? "move" : "best"; rvBoard(); } }
-    else if (a === "rv-retry") { if (RV && RV.rv) { RV.retry = true; RV.retryMsg = ""; RV.view = "move"; rvBoard(); $("#rboard").focus({ preventScroll: true }); } }
+    else if (a === "rv-retry") { if (RV && RV.rv) { RV.ex = null; RV.retry = true; RV.retryMsg = ""; RV.view = "move"; rvBoard(); $("#rboard").focus({ preventScroll: true }); } }
     else if (a === "rv-retry-end") { if (RV) { RV.retry = false; RV.retryMsg = ""; rvBoard(); } }
     else if (a === "rv-retry-show") { if (RV) { RV.retry = false; RV.view = "best"; rvBoard(); } }
     else if (a === "rv-coach") rvCoach();
@@ -1994,10 +2828,28 @@
     else if (a === "rv-open-imp") { const g = recentImported().find((x) => gameId(metaFromImport(x)) === el.dataset.id); if (g) openReview(metaFromImport(g)); }
     else if (a === "rv-scan") scanGames(+($("#rv-n").value) || 10);
     else if (a === "rv-scan-go") { go("review"); scanGames(10); }
+    else if (a === "all-go") { if (RV) RV = null; go("review"); analyseAll(); }
+    else if (a === "all-pause") pauseAll();
+    else if (a === "job-pill") { const sv = jobSaved(); if (!JOB && sv && sv.paused) { analyseAll({ resume: true }); } RV = null; go("review"); }
     else if (a === "rv-strength") { state.settings.reviewStrength = el.dataset.s; touch(); renderRvHub(); }
     else if (a === "rv-filter") { rvFilter = el.dataset.f; renderRvHub(); }
     else if (a === "rv-practise") { RV = null; go("puzzles"); }
     else if (a === "pz-daily") startPuzzles({ size: 10 }, "Today's puzzles");
+    else if (a === "pz-tab") { pzTab = el.dataset.t; renderPzHub(); }
+    else if (a === "lp-rated") lpStart({ mode: "rated", title: "Rated puzzles" });
+    else if (a === "lp-weak") lpStart({ mode: "rated", source: "weak", title: "My weak themes" });
+    else if (a === "lp-theme") lpStart({ mode: "rated", source: "theme", angle: el.dataset.t, title: LI_NAME[el.dataset.t] || "Theme" });
+    else if (a === "rush-go") rushStart(el.dataset.t, rushSrc, rushTheme);
+    else if (a === "rush-theme") rushStart("3m", "theme", el.dataset.t);
+    else if (a === "rush-src") { rushSrc = el.dataset.s; renderPzHub(); }
+    else if (a === "lp-next") { if (LP && LP.cur) clearTimeout(LP.cur.auto); lpNext(); }
+    else if (a === "lp-hint") lpHint();
+    else if (a === "lp-show") lpShow();
+    else if (a === "lp-end") lpEnd("Run ended");
+    else if (a === "lp-again") { if (LP) { const o = { mode: LP.mode, secs: LP.secs, source: LP.source, angle: LP.angle, rushKey: LP.rushKey, title: LP.title }; lpStart(o); } }
+    else if (a === "lp-hub") { e.preventDefault(); if (LP) clearInterval(LP.timer); LP = null; renderPuzzles(); }
+    else if (a === "lp-analyse") { if (LP && LP.cur) { const p = LP.cur.p; openAnalysis({ fen: p.start.fen(), orient: p.side, note: `Puzzle position${p.rating ? " (rated " + p.rating + ")" : ""}. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } }
+    else if (a === "lp-look") { if (LP) { const x = LP.results.find((r) => r.p.id === el.dataset.id); if (x) { const p = x.p; openAnalysis({ fen: p.start.fen(), orient: p.side, note: `Rush puzzle. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } } }
     else if (a === "pz-kind") startPuzzles({ kind: el.dataset.k, anyOrder: el.dataset.k === "fame", size: el.dataset.k === "fame" ? 20 : 10 }, KIND[el.dataset.k].name);
     else if (a === "pz-theme") startPuzzles({ theme: el.dataset.t, anyOrder: true }, (RVW.THEMES[el.dataset.t] || { name: "Puzzles" }).name);
     else if (a === "pz-fame-one") startPuzzles({ ids: [el.dataset.id] }, "Hall of fame");
@@ -2021,14 +2873,22 @@
     else if (a === "reset") confirmBox("Erase all progress, streaks and imported courses?", () => { const keep = state.settings; state = DEFAULT(); state.settings = keep; touch(); rebuildCourses(); render(); toast("Progress erased"); });
   });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#keys-help").hidden) { $("#keys-help").hidden = true; return; }
+    if (e.key === "?" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); showKeys(); return; }
     if (route.startsWith("course-") && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.activeElement.closest(".board")) {
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); const L = byId.get(studyPos.c).lines[studyPos.l]; studyStep(L, clamp(studyPos.ply + (e.key === "ArrowRight" ? 1 : -1), 0, L.moves.length)); }
     }
     if (route === "practice" && e.key === "Enter" && $("#next") && !$("#next").hidden && document.activeElement !== $("#next")) { e.preventDefault(); $("#next").click(); }
-    if (route === "puzzles" && e.key === "Enter" && $("#pz-next") && document.activeElement !== $("#pz-next")) { e.preventDefault(); nextPuzzle(); }
+    if (route === "puzzles" && e.key === "Enter" && $("#pz-next") && !$("#pz-play").hidden && document.activeElement !== $("#pz-next")) { e.preventDefault(); nextPuzzle(); }
+    if (route === "puzzles" && e.key === "Enter" && LP && $("#lp-next") && document.activeElement !== $("#lp-next")) { e.preventDefault(); clearTimeout(LP.cur && LP.cur.auto); lpNext(); }
     if (route === "review" && RV && !RV.retry && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       const d = { ArrowRight: 1, ArrowLeft: -1, Home: -9999, End: 9999 }[e.key];
-      if (d) { e.preventDefault(); rvGo(RV.ply + d); }
+      if (d && RV.ex) { e.preventDefault(); if (d < 0) rvExUndo(); }
+      else if (d) { e.preventDefault(); if (RV.rv) RV.tab = "moves"; rvGo(RV.ply + d); }
+    }
+    if (route === "analysis" && AN && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+      const d = { ArrowRight: 1, ArrowLeft: -1, Home: -9999, End: 9999 }[e.key];
+      if (d && !(AN.play && !AN.over)) { e.preventDefault(); anGo(AN.ply + d); }
     }
   });
 
@@ -2065,6 +2925,9 @@
     $("#s-new").addEventListener("change", (e) => { state.settings.newPerDay = clamp(+e.target.value || 8, 0, 50); touch(); });
     $("#s-auto").addEventListener("change", (e) => { state.settings.autoNext = e.target.checked; touch(); });
     $("#s-coords").addEventListener("change", (e) => { state.settings.coords = e.target.checked; touch(); });
+    $("#gl-q").addEventListener("input", (e) => { GL.q = e.target.value; GL.show = 50; renderGmList(); });
+    $("#gl-todo").addEventListener("change", (e) => { GL.todo = e.target.checked; renderGmList(); });
+    $("#rush-theme").addEventListener("change", (e) => { rushTheme = e.target.value; renderPzHub(); });
     $("#s-sound").addEventListener("change", (e) => { state.settings.sound = e.target.checked; touch(); if (e.target.checked) SND.play("move"); });
     $("#s-import").addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (!f) return;
@@ -2099,7 +2962,7 @@
       }
       $("#gm-user").value = an.user;
       lastAnalysis = { an, rep: buildReport(an) };
-      try { if (trimmed.length < 2500000) localStorage.setItem(PGN_KEY, JSON.stringify({ user: an.user, text: trimmed })); } catch (err) { /* too big to keep */ }
+      if (trimmed.length < 30000000) IDB.set("pgn", { user: an.user, text: trimmed });
       renderGames();
     };
     RUN_IMPORT = runImport;
@@ -2118,18 +2981,21 @@
   }
 
   /* ------------------------------------------------------------ boot */
-  let TB, CB, QB;
+  let TB, CB, QB, BIG = Promise.resolve();
   function boot() {
     const local = loadLocal();
     state = normalize(local || DEFAULT());
     rebuildCourses();
-    BV = new BoardView($("#board"), onBoardMove);
-    TB = new BoardView($("#tboard"), () => {});
-    CB = new BoardView($("#cboard"), () => {});
+    BV = new BoardView($("#board"), onBoardMove, { onIdle: () => { if (!S) go("analysis"); } });
+    TB = new BoardView($("#tboard"), () => {}, { onIdle: () => (enabledCourses().length ? startDaily() : go("courses")) });
+    CB = new BoardView($("#cboard"), (m) => courseMove(m));
     QB = new BoardView($("#qboard"), () => {});
-    RB = new BoardView($("#rboard"), (m) => rvRetryMove(m));
+    RB = new BoardView($("#rboard"), (m) => (RV && RV.retry ? rvRetryMove(m) : rvExplore(m)));
+    AB = new BoardView($("#aboard"), (m) => anMove(m));
     PB = new BoardView($("#pboard"), (m) => onPuzzleMove(m));
-    loadReviews(); upgradeReviews(); syncMistakes();
+    LB = new BoardView($("#lboard"), (m) => lpMove(m));
+    XB = new BoardView($("#xboard"), (m) => expMove(m));
+    BIG = (async () => { await loadReviews(); upgradeReviews(); syncMistakes(); render(); await restoreImport(); resumeJob(); })();
     const gEl = $("#rv-graph");
     gEl.addEventListener("pointermove", (e) => {
       if (!RV || !RV.rv) return; const svg = gEl.querySelector("svg"), tip = gEl.querySelector(".gtip"); if (!svg || !tip) return;
@@ -2146,15 +3012,14 @@
     readRoute();
     render();
     connectAccount();
-    restoreImport();
     const cl = window.claude;
     if (cl && cl.use) {
       cl.use("sample").then((s) => { SAMPLE = s || null; if (SAMPLE && route === "practice") renderPractice(); }).catch(() => {});
       cl.use("downloads").then((d) => { DOWNLOADS = d || null; }).catch(() => {});
     }
-    window.__gym = { session: () => S, state: () => state, COURSES: () => COURSES, schedule, cardInfo, dueIds, newIds, analyzeGames, buildReport, repertoireCourse, scoutCourses, startLine, setState: (s) => { state = normalize(s); rebuildCourses(); render(); }, TODAY,
+    window.__gym = { analysis: { state: () => AN, open: openAnalysis, levels: LEVELS }, session: () => S, state: () => state, COURSES: () => COURSES, schedule, cardInfo, dueIds, newIds, analyzeGames, buildReport, repertoireCourse, scoutCourses, startLine, setState: (s) => { state = normalize(s); rebuildCourses(); render(); }, TODAY,
       review: { open: openReview, current: () => RV, saved: () => REV, metasFromPgn, scan: scanGames, job: () => JOB, bookSet },
-      puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats } };
+      puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats, lp: () => LP, lpStart, rushStart, weakThemes, liToPuzzle } };
   }
   boot();
 }

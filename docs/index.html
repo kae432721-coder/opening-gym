@@ -32,21 +32,28 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 .brand{font-weight:800;font-size:20px;letter-spacing:-.01em;color:#fff;text-decoration:none;display:flex;align-items:center;gap:8px}
 .brand i{font-style:normal;font-family:"Noto Sans Symbols 2",serif;font-size:24px}
 .nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
-.nav a{color:#e6f1ea;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:600;font-size:15px}
+.nav a{color:#e6f1ea;text-decoration:none;padding:8px 10px;border-radius:8px;font-weight:600;font-size:15px;white-space:nowrap}
+@media(max-width:1320px){.nav a{padding:8px 8px;font-size:14.5px}.stat .lbl{display:none}}
 .nav a[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
 .nav a:focus-visible,.btn:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .stat{display:flex;align-items:center;gap:10px;font-size:14px}
 .ring{--p:0;width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p)*360deg),rgba(255,255,255,.22) 0);display:grid;place-items:center}
 .ring span{width:34px;height:34px;border-radius:50%;background:var(--bar);display:grid;place-items:center;font-size:11px;font-weight:700}
 .flame{font-weight:800;font-size:18px}
+.job-pill{--p:0;font:inherit;font-size:13px;font-weight:700;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:20px;min-height:34px;padding:4px 12px 4px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;max-width:min(52vw,280px);
+  background:linear-gradient(90deg,rgba(255,255,255,.26) calc(var(--p)*100%),rgba(255,255,255,.08) 0)}
+.job-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job-pill i{width:10px;height:10px;border-radius:50%;background:#7cf0a8;flex:none;animation:pulse 1.4s infinite}
+.job-pill.paused i{background:#f3c969;animation:none}
+@keyframes pulse{50%{opacity:.35}}
 @media(max-width:760px){.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(-1*max(4vw,14px));padding:0 max(4vw,14px)}.nav a{flex:none}.stat{margin-left:auto}}
 </style>
 <header class="top">
   <a class="brand" href="#today"><i aria-hidden="true">&#9822;&#xFE0E;</i> Opening Gym</a>
   <nav class="nav" aria-label="Sections">
-    <a href="#today">Today</a><a href="#courses">Courses</a><a href="#practice">Practice</a><a href="#games">My games</a><a href="#review">Review</a><a href="#puzzles">Puzzles</a><a href="#progress">Progress</a><a href="#prefs">Preferences</a>
+    <a href="#today">Today</a><a href="#courses">Courses</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#review">Review</a><a href="#puzzles">Puzzles</a><a href="#analysis">Analysis</a><a href="#progress">Progress</a><a href="#prefs">Settings</a>
   </nav>
-  <div class="stat"><div class="ring" id="ring" title="Daily goal"><span id="ring-n">0/20</span></div><div><span class="flame" id="streak">0</span> day streak</div></div>
+  <div class="stat"><button class="job-pill" id="job-pill" data-act="job-pill" hidden title="Background analysis - click to see it"><i aria-hidden="true"></i><span></span></button><div class="ring" id="ring" title="Daily goal"><span id="ring-n">0/20</span></div><div title="Day streak"><span class="flame" id="streak">0</span><span class="lbl"> day streak</span></div></div>
 </header>
 
 <style>
@@ -83,7 +90,9 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 .sq.cap::before{content:"";position:absolute;inset:4%;border-radius:50%;border:5px solid rgba(20,30,25,.28);z-index:2}
 .sq i{position:absolute;font-style:normal;font-size:max(9px,2.2cqw);font-weight:700;color:rgba(0,0,0,.45);pointer-events:none}
 .sq.dk i{color:rgba(255,255,255,.8)}.sq i.rk{left:3%;top:2%}.sq i.fl{right:4%;bottom:1%}
-.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",serif;font-size:9.6cqw;line-height:1;position:relative;z-index:1;cursor:grab;font-weight:400}
+.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",serif;font-size:9.6cqw;line-height:1;position:relative;z-index:1;cursor:default;font-weight:400}
+.board.live .pc{cursor:grab}.board.idle,.board.idle .pc{cursor:pointer}
+.sq.hov{box-shadow:inset 0 0 0 4px rgba(255,255,255,.85)}
 .pc.w{color:#fbfbf8;-webkit-text-stroke:1.4px #22201c;text-shadow:0 2px 2px rgba(0,0,0,.25)}
 .pc.b{color:#1d1f1e;-webkit-text-stroke:.6px rgba(255,255,255,.35);text-shadow:0 2px 2px rgba(0,0,0,.25)}
 .dragpc{position:fixed;z-index:50;pointer-events:none;display:grid;place-items:center;font-size:40px;cursor:grabbing}
@@ -112,8 +121,18 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 @media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="v-today" class="view">
+  <style>
+  #t-startbox{margin-bottom:22px}#t-startbox h3{margin-bottom:6px}
+  .start{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .start li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 10px;align-items:start;background:var(--soft);border-radius:12px;padding:12px}
+  .start li .btn{grid-column:2;justify-self:start;margin-top:4px}
+  .start .ck{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--panel);border:2px solid var(--green);color:var(--green)}
+  .start li.done .ck{background:var(--green);color:light-dark(#fff,#0f1512)}.start li.done{opacity:.75}
+  .start small{display:block;color:var(--mute);font-size:13.5px}
+  </style>
+  <div class="panel" id="t-startbox" hidden><div class="row" style="justify-content:space-between;margin:0"><h3>Get started</h3><button class="btn ghost sm" data-act="start-hide">Hide</button></div><ol class="start" id="t-start-list"></ol></div>
   <div class="hero">
-    <div><div id="tboard" class="board" aria-label="Preview board"></div><p class="cap" id="t-preview"></p></div>
+    <div><div id="tboard" class="board" aria-label="Preview board"></div><p class="cap" id="t-preview"></p><p class="small">Click the board to start practising.</p></div>
     <div>
       <h2>Train your openings, a few minutes a day</h2>
       <p id="t-msg"></p>
@@ -178,6 +197,7 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
       <div>
         <div id="cboard" class="board" aria-label="Study board"></div>
         <div class="row stepper"><button class="btn ghost" data-act="step" data-d="-99" aria-label="Start of line">|&lt;</button><button class="btn ghost" data-act="step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="step" data-d="1" aria-label="Next move">Next &gt;</button><span class="small" id="co-step"></span></div>
+        <p class="small">Play the next move of the line yourself on the board, or move something else to explore your own idea.</p>
       </div>
       <div>
         <h3 id="co-title"></h3>
@@ -253,6 +273,30 @@ progress{width:100%;height:10px}
     </div>
   </div>
   <div id="gm-out"></div>
+  <section class="panel" id="gm-explore" hidden>
+    <style>
+    .xp{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:24px;align-items:start}
+    .xrows{list-style:none;padding:0;margin:8px 0}.xrow{display:grid;grid-template-columns:5em 3.2em minmax(60px,1fr) 3.4em;gap:10px;align-items:center;width:100%;font:inherit;color:var(--ink);background:var(--panel);border:0;border-bottom:1px solid var(--line);padding:8px 6px;cursor:pointer;text-align:left}
+    .xrow:hover{background:var(--soft)}.xrow .nm,.xrow .sc{text-align:right;font-variant-numeric:tabular-nums}.xrow .sc{font-weight:700}
+    .wdl{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--soft)}.wdl i{display:block}.wdl .w{background:var(--ok)}.wdl .d{background:#9aa19d}.wdl .l{background:var(--no)}
+    @media(max-width:860px){.xp{grid-template-columns:minmax(0,1fr)}}
+    </style>
+    <h3>Your opening explorer</h3>
+    <p class="small">Every position from your own games, move by move: how often you got there and how you scored. Click a move, or play it on the board.</p>
+    <div class="seg" id="xp-col" role="group" aria-label="Your colour"><button data-act="xp-col" data-v="w">As White</button><button data-act="xp-col" data-v="b">As Black</button></div>
+    <div class="xp">
+      <div><div id="xboard" class="board" tabindex="0" aria-label="Opening explorer board"></div><div class="row"><button class="btn ghost sm" data-act="xp-back">&lt; Back</button><button class="btn ghost sm" data-act="xp-reset">Start</button><button class="btn ghost sm" data-act="xp-analyse">Analysis board</button></div></div>
+      <div><p class="mv" id="xp-path"></p><p class="small" id="xp-sum"></p><div class="xrow" style="cursor:default;font-size:13px;color:var(--mute)"><span>Move</span><span class="nm">Games</span><span>Won / drawn / lost</span><span class="sc">Score</span></div><ul class="xrows" id="xp-rows"></ul></div>
+    </div>
+  </section>
+  <section class="panel" id="gm-list" hidden>
+    <div class="row" style="justify-content:space-between;align-items:center;margin:0"><h3 style="margin:0">All your games</h3><small id="gl-count" class="small"></small></div>
+    <div class="filters"><input type="search" id="gl-q" placeholder="Search opponent, opening or date" aria-label="Search games">
+      <span class="seg" id="gl-res"><button data-act="gl-res" data-v="all">All</button><button data-act="gl-res" data-v="W">Wins</button><button data-act="gl-res" data-v="L">Losses</button><button data-act="gl-res" data-v="D">Draws</button></span>
+      <span class="seg" id="gl-col"><button data-act="gl-col" data-v="all">Both colours</button><button data-act="gl-col" data-v="w">White</button><button data-act="gl-col" data-v="b">Black</button></span>
+      <label class="chk small"><input type="checkbox" id="gl-todo"> Not analysed yet</label></div>
+    <div id="gl-body"></div>
+  </section>
 </section>
 
 <!-- GAME REVIEW -->
@@ -284,6 +328,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .evalbar{position:relative;background:#3d3e3a;border-radius:5px;overflow:hidden;min-height:100%;box-shadow:0 0 0 1px #3d3e3a}
 .evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f3f2ec;transition:height .35s ease}
 .evalbar.flip i{top:0;bottom:auto}
+.rv-boardwrap .evalbar[hidden]{display:block!important;visibility:hidden}
 .evalbar span{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:800;writing-mode:vertical-rl;transform:rotate(180deg);padding:4px 0}
 .evalbar span.wtop{bottom:0;color:#3d3e3a}.evalbar span.btop{top:0;color:#f3f2ec}
 .evalbar.flip span.wtop{bottom:auto;top:0}.evalbar.flip span.btop{top:auto;bottom:0}
@@ -306,6 +351,26 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .rmv:hover{background:var(--soft)}.rmv.cur{background:var(--accent);color:#fff}
 .rv-ct td,.rv-ct th{padding:4px 8px}.rv-ct td:first-child{display:flex;gap:8px;align-items:center}
 .rv-run progress{margin:6px 0}
+.ins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:4px 28px}
+.ins{list-style:none;padding:0;margin:0}.ins li{display:grid;grid-template-columns:minmax(90px,1.1fr) minmax(60px,1fr) 3em;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.ins li b{text-align:right;font-variant-numeric:tabular-nums}.ins li small{grid-column:1/-1;color:var(--mute);font-size:12.5px;margin-top:-4px}.ins .il{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:0 0 12px}
+.rv-tabs button{font:inherit;font-weight:700;font-size:15px;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:10px 14px;color:var(--mute);cursor:pointer;min-height:44px}
+.rv-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.rep-coach{display:flex;gap:12px;align-items:flex-start;background:var(--soft);border-radius:14px;padding:12px 14px;margin:12px 0}
+.rep-coach p{margin:0;font-size:15.5px}
+.coach-av{flex:none;width:42px;height:42px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font:24px/1 "Noto Sans Symbols 2",serif}
+.rep-ct{width:100%;margin:12px 0;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;background:var(--panel)}
+.rep-ct th{text-align:center;font-size:13px;padding:8px;background:var(--soft)}
+.rep-ct td{border-bottom:1px solid var(--line);padding:6px 10px}.rep-ct tr:last-child td{border-bottom:0}
+.rep-ct td.l{text-align:left;display:flex;gap:8px;align-items:center;justify-content:center;font-weight:600}
+.rep-ct td.n{text-align:center;font-weight:800;font-size:16px;font-variant-numeric:tabular-nums;width:28%}
+.rep-ct td.n.c-brilliant,.rep-ct td.n.c-great,.rep-ct td.n.c-best,.rep-ct td.n.c-excellent,.rep-ct td.n.c-good,.rep-ct td.n.c-book,.rep-ct td.n.c-inaccuracy,.rep-ct td.n.c-mistake,.rep-ct td.n.c-miss,.rep-ct td.n.c-blunder{color:var(--ink)}
+.rep-ct tr.zero td{color:var(--mute);font-weight:500}.rep-ct tr.zero .ic{opacity:.45}
+.rep-ph td.n{font-size:15px}.rep-ph td.n .ic{margin-right:4px}
+.rep-keys{list-style:none;padding:0;margin:6px 0}.rep-keys button{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--line);padding:8px 2px;cursor:pointer}
+.rep-keys button:hover{background:var(--soft)}.rep-keys small{display:block;color:var(--mute);font-size:13.5px}
+#rv-movenav{margin:4px 0}
 .gwrap{position:relative}.rv-svg .ghov{stroke:#9a9a92;stroke-width:1.2}
 .gtip,.lc-tip{position:absolute;top:-6px;transform:translateY(-100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none;white-space:nowrap;display:flex;flex-direction:column;z-index:6}
 .gtip b,.lc-tip b{font-size:15px}.gtip span,.lc-tip span{color:var(--mute)}
@@ -330,13 +395,15 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
       <div class="panel"><h3>Analysis strength</h3>
         <div class="seg" id="rv-str" role="group" aria-label="Analysis strength"><button data-act="rv-strength" data-s="fast">Fast</button><button data-act="rv-strength" data-s="standard">Standard</button><button data-act="rv-strength" data-s="deep">Deep</button></div>
         <p class="small">Fast is quickest but mislabels more moves (puzzles from Fast scans are double-checked before they count). Standard is the best balance. Deep is slowest and catches the most tactics.</p>
-        <h3 style="margin-top:18px">Find your past blunders</h3>
-        <p class="small">Review your latest imported games in one go and collect every blunder, miss and brilliant move.</p>
-        <div class="row"><label class="small" for="rv-n" style="align-self:center">Games</label><select id="rv-n"><option>5</option><option selected>10</option><option>25</option><option>50</option></select><button class="btn" data-act="rv-scan">Scan my games</button></div>
+        <h3 style="margin-top:18px">Analyse all your games</h3>
+        <p class="small">One click reviews every imported game, newest first, while you do something else. Progress shows at the top of every page and picks up again if you close the page.</p>
+        <div class="row"><button class="btn go" id="rv-all" data-act="all-go">Analyse all games</button></div>
+        <div class="row"><label class="small" for="rv-n" style="align-self:center">Or just the latest</label><select id="rv-n"><option>5</option><option selected>10</option><option>25</option><option>50</option></select><button class="btn ghost" data-act="rv-scan">Analyse these</button></div>
         <div id="rv-scanst"></div>
       </div>
     </div>
     <div class="kpi" id="rv-kpi"></div>
+    <div class="panel" id="rv-insights" hidden><h3>Insights from your reviewed games</h3><p class="small">Your average accuracy split different ways. Bars run from 0 to 100%.</p><div class="ins-grid" id="rv-ins"></div></div>
     <div class="cols" style="margin-top:0">
       <div class="panel"><h3>Your key moments</h3>
         <div class="filters" id="rv-filt"><button data-act="rv-filter" data-f="blunder">Blunders<small></small></button><button data-act="rv-filter" data-f="mistake">Mistakes<small></small></button><button data-act="rv-filter" data-f="miss">Misses<small></small></button><button data-act="rv-filter" data-f="great">Great<small></small></button><button data-act="rv-filter" data-f="brilliant">Brilliant<small></small></button></div>
@@ -354,15 +421,19 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
     <div class="rvw">
       <div>
         <div class="rv-boardwrap"><div class="evalbar" id="rv-bar" hidden><i></i><span></span></div><div id="rboard" class="board" tabindex="0" aria-label="Review board"></div></div>
-        <div class="row stepper"><button class="btn ghost" data-act="rv-step" data-d="-9999" aria-label="Start of game">|&lt;</button><button class="btn ghost" data-act="rv-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="rv-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="rv-step" data-d="9999" aria-label="End of game">&gt;|</button><button class="btn ghost" data-act="rv-flip">Flip</button></div>
+        <div class="row stepper"><button class="btn ghost" data-act="rv-step" data-d="-9999" aria-label="Start of game">|&lt;</button><button class="btn ghost" data-act="rv-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="rv-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="rv-step" data-d="9999" aria-label="End of game">&gt;|</button><button class="btn ghost" data-act="rv-flip">Flip</button><button class="btn ghost" data-act="rv-analyse">Analyse</button></div>
+        <p class="small">Move pieces on the board to try your own ideas; the engine tells you how they do.</p>
       </div>
       <div>
         <div id="rv-status" aria-live="polite"></div>
-        <div id="rv-acc"></div>
-        <div id="rv-explain" class="rv-explain" aria-live="polite"></div>
+        <div class="rv-tabs" id="rv-tabs" role="tablist" hidden><button data-act="rv-tab" data-t="report" role="tab">Game report</button><button data-act="rv-tab" data-t="moves" role="tab">Move by move</button></div>
         <div id="rv-graph"></div>
-        <div id="rv-moves" class="rv-moves"></div>
-        <div id="rv-counts"></div>
+        <div id="rv-report"></div>
+        <div id="rv-mv">
+          <div id="rv-explain" class="rv-explain" aria-live="polite"></div>
+          <div class="row" id="rv-movenav"></div>
+          <div id="rv-moves" class="rv-moves"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -385,20 +456,69 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 .dl{font-weight:800;padding:1px 7px;border-radius:8px}.dl.up{background:color-mix(in srgb,var(--ok) 20%,var(--panel));color:var(--ok)}.dl.dn{background:color-mix(in srgb,var(--no) 16%,var(--panel));color:var(--no)}
 @media(pointer:coarse){.rc-tip{display:none}}
 #pz-side .ctx{font-size:14px;color:var(--mute);font-weight:600}#pz-side .who{font-size:22px;font-weight:800;margin:.2em 0}
+#lp-side .ctx{font-size:14px;color:var(--mute);font-weight:600}#lp-side .who{font-size:22px;font-weight:800;margin:.2em 0}
+.pz-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.pz-rbox{display:flex;flex-direction:column;align-items:flex-end;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 18px;min-width:170px}
+.pz-rbox b{font-size:40px;font-weight:800;line-height:1}.pz-rbox small{color:var(--mute)}
+.rush-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 14px;max-width:760px}
+.rush-top>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;display:flex;flex-direction:column}
+.rush-top small{color:var(--mute);font-size:12px}.rush-top b{font-size:30px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.rush-top b.low{color:var(--no)}.rush-top .dl{align-self:flex-start;margin-top:2px}
+.strikes{display:flex;gap:6px}.strikes i{font-style:normal;color:var(--line)}.strikes i.on{color:var(--no)}
+.rush-res{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}.rush-res span{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;font-size:14px;font-weight:800;color:#fff}
+.rush-res .ok{background:var(--ok)}.rush-res .no{background:var(--no)}
+.rush-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.rmode{background:var(--soft);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.rmode b{font-size:18px}.rmode small{color:var(--mute)}.rmode .best{font-size:32px;font-weight:800;line-height:1.1;margin-bottom:8px}
+#rush-theme{margin:8px 0}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.tcard{background:var(--soft);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:5px}.tcard small{color:var(--mute);font-size:13px}.tcard .row{margin:4px 0 0}
+.rv-tabs{overflow-x:auto;scrollbar-width:none}.rv-tabs button{flex:none}
+@media(max-width:700px){.rush-modes{grid-template-columns:minmax(0,1fr)}.rush-top b{font-size:24px}.pz-rbox{align-items:flex-start}}
 @media(max-width:900px){.pz-top,.pz-modes{grid-template-columns:minmax(0,1fr)}.themes li{grid-template-columns:minmax(0,1fr) auto}.themes li .meter{grid-column:1/-1;grid-row:2}}
 </style>
 <section id="v-puzzles" class="view" hidden>
   <div id="pz-hub">
-    <h2>Puzzles from your games</h2>
-    <p>Every blunder you made becomes a blunder check, every win you missed becomes a puzzle, and your best moves go in the hall of fame. Miss one and it comes back sooner; get it right and it waits longer.</p>
-    <div id="pz-empty" class="panel" hidden><h3>No puzzles yet</h3><p>Review some games where you're one of the players. Their blunders, misses and brilliant moves turn into puzzles here.</p><div class="row"><a class="btn" href="#review">Review my games</a><button class="btn ghost" data-act="rv-scan-go">Scan my latest 10 games</button></div></div>
-    <div id="pz-body">
+    <div class="pz-head">
+      <div><h2>Puzzles</h2><p class="small">Rated puzzles from Lichess's free puzzle database, Puzzle Rush, and puzzles made from your own games.</p></div>
+      <div class="pz-rbox"><small>Puzzle rating</small><b id="pz-r">-</b><span id="pz-rnote" class="small"></span></div>
+    </div>
+    <div class="rv-tabs" id="pz-tabs" role="tablist"><button data-act="pz-tab" data-t="overview" role="tab">Overview</button><button data-act="pz-tab" data-t="rush" role="tab">Puzzle Rush</button><button data-act="pz-tab" data-t="themes" role="tab">Themes</button><button data-act="pz-tab" data-t="mine" role="tab">From my games</button><button data-act="pz-tab" data-t="fame" role="tab">Hall of fame</button></div>
+    <div data-pt="overview">
       <div class="pz-top">
-        <div class="panel pz-rating"><p class="small">Puzzle rating</p><p class="big" id="pz-r">-</p><p class="small" id="pz-rnote"></p><div id="pz-chart" class="lcw"></div><details id="pz-tablebox" hidden><summary class="small">Show as a table</summary><div class="scroll" id="pz-table"></div></details></div>
-        <div class="panel"><h3>Today's set</h3><p id="pz-today"></p><button class="btn go" data-act="pz-daily">Start puzzles</button><p class="small" style="margin-top:10px">Puzzles are rated: solve one first try without a hint and your rating goes up, miss it and it goes down. Each puzzle counts once a day.</p></div>
+        <div class="panel"><h3>Solve rated puzzles</h3><p>Puzzles near your rating, mixed with wins you missed in your own games. Solve first try, without a hint, to gain rating.</p>
+          <div class="row"><button class="btn go" data-act="lp-rated">Start solving</button><button class="btn ghost" data-act="lp-weak">Train my weak themes</button></div>
+          <p class="small" id="pz-weak"></p><p class="small" id="pz-ownline"></p></div>
+        <div class="panel"><h3>Puzzle Rush</h3><p>Solve as many as you can while they get harder. Three wrong moves and the run ends.</p>
+          <div class="row"><button class="btn" data-act="rush-go" data-t="3m">3 minutes</button><button class="btn" data-act="rush-go" data-t="5m">5 minutes</button><button class="btn ghost" data-act="rush-go" data-t="survival">Survival</button></div>
+          <p class="small" id="pz-rushbest"></p></div>
       </div>
-      <div class="pz-modes" id="pz-modes" style="margin-top:18px"></div>
-      <div class="panel"><h3>Where you typically go wrong</h3><p class="small">Your blunders and misses grouped by what went wrong. The bar shows how often you solve that kind first try; train the weakest ones.</p><ul class="themes" id="pz-themes"></ul></div>
+      <div class="panel" id="pz-chartbox" hidden><h3>Rating history</h3><div id="pz-chart" class="lcw"></div><details><summary class="small">Show as a table</summary><div class="scroll" id="pz-table"></div></details></div>
+      <p class="small" id="pz-stats"></p>
+    </div>
+    <div data-pt="rush" hidden>
+      <div class="panel"><h3>Puzzle Rush</h3><p>Puzzles start easy and get harder. 3 and 5 minute runs end when the clock runs out or after three mistakes; Survival has no clock.</p>
+        <p class="small">Puzzles from</p>
+        <div class="seg" id="rush-src" role="group" aria-label="Puzzle source"><button data-act="rush-src" data-s="mix">Mixed</button><button data-act="rush-src" data-s="weak">My weak themes</button><button data-act="rush-src" data-s="theme">One theme</button></div>
+        <select id="rush-theme" aria-label="Theme" hidden><option value="fork">Fork</option><option value="pin">Pin</option><option value="skewer">Skewer</option><option value="discoveredAttack">Discovered attack</option><option value="hangingPiece">Hanging piece</option><option value="sacrifice">Sacrifice</option><option value="deflection">Deflection</option><option value="mateIn1">Mate in 1</option><option value="mateIn2">Mate in 2</option><option value="mateIn3">Mate in 3</option><option value="backRankMate">Back-rank mate</option><option value="defensiveMove">Defensive move</option><option value="endgame">Endgame</option><option value="rookEndgame">Rook endgame</option><option value="promotion">Promotion</option><option value="quietMove">Quiet move</option></select>
+        <div class="rush-modes">
+          <div class="rmode"><b>3 minutes</b><small>Best</small><span class="best" data-rush-best="3m">0</span><button class="btn" data-act="rush-go" data-t="3m">Play</button></div>
+          <div class="rmode"><b>5 minutes</b><small>Best</small><span class="best" data-rush-best="5m">0</span><button class="btn" data-act="rush-go" data-t="5m">Play</button></div>
+          <div class="rmode"><b>Survival</b><small>Best</small><span class="best" data-rush-best="survival">0</span><button class="btn" data-act="rush-go" data-t="survival">Play</button></div>
+        </div>
+        <h4>Recent runs</h4><div id="rush-hist"></div>
+      </div>
+    </div>
+    <div data-pt="themes" hidden><div class="panel"><h3>Train by theme</h3><p class="small">Lichess sorts its puzzles by the idea behind them. Practise any idea as rated puzzles or as a rush. The bar shows how often you solved that theme first try.</p><div id="pz-themegrid"></div></div></div>
+    <div data-pt="mine" hidden>
+      <div id="pz-empty" class="panel" hidden><h3>No puzzles from your games yet</h3><p>Review some games where you're one of the players. Their blunders, misses and brilliant moves turn into puzzles here.</p><div class="row"><button class="btn" data-act="all-go">Analyse all my games</button><a class="btn ghost" href="#games">Get my games</a></div></div>
+      <div id="pz-body">
+        <div class="panel"><h3>Today's set from your games</h3><p id="pz-today"></p><button class="btn go" data-act="pz-daily">Start</button></div>
+        <div class="pz-modes" id="pz-modes" style="margin-top:18px"></div>
+        <div class="panel"><h3>Where you typically go wrong</h3><p class="small">Your blunders and misses grouped by what went wrong. Train your own positions, or the matching Lichess theme for more practice of the same idea.</p><ul class="themes" id="pz-themes"></ul></div>
+      </div>
+    </div>
+    <div data-pt="fame" hidden>
       <div class="panel"><h3>Hall of fame</h3><p class="small">Your brilliant and great moves. Guess each one again, then watch how the game went on.</p><div class="row"><button class="btn ghost" id="pz-fame-all" data-act="pz-fame-all">Guess them all</button></div><div class="fame-grid" id="pz-fame"></div></div>
     </div>
   </div>
@@ -409,6 +529,36 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
       <div id="pboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square. Right-click to mark squares."></div>
       <div id="pz-side" aria-live="polite"></div>
     </div>
+  </div>
+  <div id="lp-play" hidden>
+    <p class="crumb"><a href="#puzzles" data-act="lp-hub">All puzzles</a></p>
+    <div id="lp-top"></div>
+    <div class="play">
+      <div id="lboard" class="board" tabindex="0" aria-label="Puzzle board: drag or click a piece, then its square."></div>
+      <div id="lp-side" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ANALYSIS BOARD -->
+<style>
+.an-moves{max-height:240px}
+.an-res{font-size:18px;margin:8px 0}.an-res.win b{color:var(--ok)}.an-res.loss b{color:var(--no)}
+.an-eng{background:var(--soft);border-radius:12px;padding:4px 14px 8px;margin:10px 0}
+.an-lines{list-style:none;padding:0;margin:4px 0}.an-lines li{padding:5px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.5}.an-lines li:last-child{border:0}.an-lines b{display:inline-block;min-width:3.6em;font-variant-numeric:tabular-nums}
+#an-load-t{width:100%;min-height:80px;margin-top:6px}
+.an-setup{margin-top:12px}.an-setup input[type=range]{accent-color:var(--green);min-height:32px}
+#an-side .ctx{font-size:15px;font-weight:700;color:var(--green);margin-top:10px}
+</style>
+<section id="v-analysis" class="view" hidden>
+  <h2>Analysis board</h2>
+  <div class="rvw">
+    <div>
+      <div class="rv-boardwrap"><div class="evalbar" id="an-bar" hidden><i></i><span></span></div><div id="aboard" class="board" tabindex="0" aria-label="Analysis board: drag or click pieces for either side. Arrow keys step through the moves."></div></div>
+      <div class="row stepper"><button class="btn ghost" data-act="an-step" data-d="-9999" aria-label="Start">|&lt;</button><button class="btn ghost" data-act="an-step" data-d="-1" aria-label="Previous move">&lt; Back</button><button class="btn" data-act="an-step" data-d="1" aria-label="Next move">Next &gt;</button><button class="btn ghost" data-act="an-step" data-d="9999" aria-label="End">&gt;|</button><button class="btn ghost" data-act="an-flip">Flip</button></div>
+      <p class="small rc-tip">Right-click squares to mark them, or right-drag to draw arrows.</p>
+    </div>
+    <div id="an-side" aria-live="polite"></div>
   </div>
 </section>
 
@@ -447,7 +597,7 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
 #s-backup{width:100%;min-height:90px;margin-top:10px}
 </style>
 <section id="v-prefs" class="view" hidden>
-  <h2>Preferences</h2>
+  <h2>Settings</h2>
   <div class="prefs">
     <div class="panel"><h3>Daily practice</h3>
       <label class="num">Daily goal (moves)<input type="number" id="s-goal" min="5" max="200" step="5"></label>
@@ -493,8 +643,11 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 #promo[hidden]{display:none}
 #promo button{font-size:40px;width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--lt);cursor:pointer}
 </style>
-<footer class="foot"><span id="sync">Saved in this browser</span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>).</span></footer>
+<footer class="foot"><span><span id="sync">Saved in this browser</span> - <button class="lnk" data-act="keys">Keyboard shortcuts (?)</button></span><span>Opening Gym - lines checked move by move with a built-in chess engine. Game review uses <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js</a> 10, loaded from jsDelivr (<a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a> is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPLv3</a>).</span></footer>
 <div id="toast" role="status" hidden></div>
+<div id="keys-help" class="modal" hidden><div role="dialog" aria-modal="true" aria-labelledby="keys-h"><h3 id="keys-h">Keyboard and mouse</h3>
+  <ul class="plain small"><li><b>Left / Right arrows</b>: step back and forward through moves (courses, review, analysis)</li><li><b>Home / End</b>: jump to the start or end of a game</li><li><b>Enter</b>: next card or puzzle</li><li><b>Arrow keys + Enter</b> on a focused board: pick a piece and its square</li><li><b>Esc</b>: drop the selected piece</li><li><b>Right-click</b> a square to mark it; <b>right-drag</b> to draw an arrow; left-click clears them</li><li><b>?</b>: show this help</li></ul>
+  <div class="row"><button class="btn" id="keys-close" data-act="keys-close">Close</button></div></div></div>
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 

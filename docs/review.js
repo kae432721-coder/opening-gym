@@ -67,7 +67,7 @@
   class Engine {
     // adapter: { post(cmd), listen(cb), onError?(cb), terminate?() }
     constructor(adapter) {
-      this.a = adapter; this.waiters = []; this.job = null; this.mpv = 1; this.busy = Promise.resolve(); this.failed = null;
+      this.a = adapter; this.waiters = []; this.job = null; this.mpv = 1; this.skill = 20; this.busy = Promise.resolve(); this.failed = null;
       adapter.listen((line) => this.onLine(String(line)));
       if (adapter.onError) adapter.onError((e) => this.fail(e));
       this.ready = this.init();
@@ -111,6 +111,8 @@
         if (this.failed) throw this.failed;
         const mpv = o.multipv || 1;
         if (mpv !== this.mpv) { this.send("setoption name MultiPV value " + mpv); this.mpv = mpv; }
+        const sk = o.skill == null ? 20 : o.skill;
+        if (sk !== this.skill) { this.send("setoption name Skill Level value " + sk); this.skill = sk; }
         return new Promise((res, rej) => {
           this.job = { lines: [], depth: 0, res, rej };
           this.send("position fen " + fen);
