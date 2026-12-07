@@ -2859,6 +2859,16 @@
     if (/Defen[cs]e|Countergambit/.test(last) || /Defen[cs]e|Countergambit/.test(fam)) return "b";
     return parityOf(sans);
   }
+  // a rough sense of how "normal" a move is, to break ties between equally named moves
+  function moveKind(san) {
+    if (/^O-O/.test(san)) return 3;
+    if (/^[NB]/.test(san)) return 3;
+    if (/x/.test(san)) return 2;
+    if (/^[cde]/.test(san)) return 2;
+    if (/^f/.test(san)) return 1.2;
+    if (/^[abgh]/.test(san)) return 0.8;
+    return 0.5;
+  }
   const dbIdFor = (hit, side) => "db-" + side + hash(hit.typed ? hit.key : "n:" + normName(hit.name));
   // moves the hand-written courses play, so database courses follow the same mainstream choices where they overlap
   let CURATED = null;
@@ -2881,31 +2891,34 @@
     const pool = o.pool || ODB.list.filter((x) => x.key === rk || x.key.startsWith(rk + " "));
     const head = odbNameOf(root), fam = o.name || (head ? head.name : "Opening");
     const natural = sideOf(fam, root), side = o.side || natural;
-    const maxLen = Math.max(root.length + 14, 16), gambitCourse = /Gambit/.test(fam);
+    const maxLen = Math.max(root.length + 14, 16), gambitCourse = /gambit/i.test(fam), anchor = o.anchor != null ? o.anchor : root.length;
     // tree of named continuations; weight = how many named lines go through a move (a fair proxy for how main it is)
     const tree = new Map();
     for (const x of pool) for (let k = root.length; k < Math.min(x.sans.length, maxLen); k++) {
       const key = x.sans.slice(0, k).join(" "), mv = x.sans[k];
       if (!tree.has(key)) tree.set(key, new Map());
       const m = tree.get(key), e = m.get(mv) || { w: 0, g: 0 };
-      e.w++; if (/Gambit/.test(x.name)) e.g++; m.set(mv, e);
+      e.w++; if (/gambit/i.test(x.name)) e.g++; m.set(mv, e);
     }
     const cur = curated(), lines = [];
     const walk = (seq, depth, budget) => {
       const nx = tree.get(seq.join(" "));
       if (!nx || !nx.size || seq.length >= maxLen) { lines.push(seq); return; }
-      const opts = [...nx.entries()].map(([mv, e]) => ({ mv, w: e.w, s: e.w * (!gambitCourse && e.g / e.w > 0.6 ? 0.5 : 1) }));
+      const opts = [...nx.entries()].map(([mv, e]) => ({ mv, w: e.w, gs: e.g / e.w, r: moveKind(mv) }));
+      const past = seq.length - anchor;   // plies played past the opening you asked for
       if ((seq.length % 2 === 0) === (side === "w")) {
-        // your move: the hand-written courses' choice if it's here, else the main named line (romantic gambits count half);
-        // a lone named example past the start isn't evidence of a main line, so the finishing step decides those
+        // your move: the hand-written courses' choice if it's here, else the main named line. A lone named example,
+        // or a romantic gambit in a course that isn't about one, isn't evidence of a main line: the finishing step decides those
         const want = cur.get(side + "|" + seq.join(" "));
-        const pick = (want && opts.find((x) => x.mv === want)) || opts.sort((a, b) => b.s - a.s || a.mv.localeCompare(b.mv))[0];
-        if (!want && depth > 1 && pick.w === 1) { lines.push(seq); return; }
+        const pick = (want && opts.find((x) => x.mv === want)) || opts.sort((a, b) => b.w - a.w || b.r - a.r || a.mv.localeCompare(b.mv))[0];
+        if (!want && past > 0 && (pick.w === 1 || (!gambitCourse && pick.gs > 0.6))) { lines.push(seq); return; }
         walk(seq.concat(pick.mv), depth + 1, budget);
       } else {
-        // their move: the main replies, fewer the deeper you go, sharing out a budget of lines
-        opts.sort((a, b) => b.w - a.w || a.mv.localeCompare(b.mv));
-        const ch = opts.slice(0, Math.max(1, Math.min(budget, depth < 2 ? 5 : depth < 5 ? 3 : 2)));
+        // their move: the main replies (what the hand-written courses meet first, then the most named lines, then
+        // ordinary developing moves before flank pawns), fewer the deeper you go, sharing out a budget of lines
+        const theirs = cur.get((side === "w" ? "b" : "w") + "|" + seq.join(" "));
+        opts.sort((a, b) => (b.mv === theirs) - (a.mv === theirs) || b.w - a.w || b.r - a.r || a.mv.localeCompare(b.mv));
+        const ch = opts.slice(0, Math.max(1, Math.min(budget, past < 4 ? 5 : past < 10 ? 3 : 2)));
         const tot = ch.reduce((t, x) => t + x.w, 0); let left = budget;
         ch.forEach((x, i) => { const bb = i === ch.length - 1 ? left : Math.max(1, Math.round(budget * x.w / tot)); left = Math.max(0, left - bb); walk(seq.concat(x.mv), depth + 1, Math.max(1, bb)); });
       }
@@ -3034,7 +3047,7 @@
     if (!ODB.list) return null;
     const pf = poolFor(fam); if (!pf) return null;
     const exact = ODB.list.find((x) => x.n === n);
-    return buildDbCourse(pf.root, Object.assign({ side: color, rec: true, pool: pf.pool, name: exact ? exact.name : fam }, o));
+    return buildDbCourse(pf.root, Object.assign({ side: color, rec: true, pool: pf.pool, name: exact ? exact.name : fam, anchor: exact ? exact.sans.length : pf.root.length }, o));
   }
   function courseForLine(sans, color, o) {
     // a ready-made course counts only if it's mostly about this line (an Italian course isn't "the 1.e4 course")
@@ -3047,7 +3060,7 @@
   function buildFromSearch(hit, side) {
     if (!hit) return;
     const pf = hit.typed ? null : poolFor(hit.name);
-    const c = pf ? buildDbCourse(pf.root, { side: side || sideOf(hit.name, hit.sans), pool: pf.pool, name: hit.name }) : buildDbCourse(hit.sans, { side: side || parityOf(hit.sans) });
+    const c = pf ? buildDbCourse(pf.root, { side: side || sideOf(hit.name, hit.sans), pool: pf.pool, name: hit.name, anchor: hit.sans.length }) : buildDbCourse(hit.sans, { side: side || parityOf(hit.sans) });
     if (!c) { toast("The opening database isn't loaded yet."); return; }
     saveCustom(c); touch(); rebuildCourses(); finishCourse(c.id);
     cSearch = ""; const inp = $("#c-search"); if (inp) inp.value = "";
