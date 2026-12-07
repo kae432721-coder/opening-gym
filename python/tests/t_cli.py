@@ -1,6 +1,7 @@
 import sys, importlib.util, tempfile, pathlib, builtins, io, contextlib, time
-sys.path.insert(0, "/home/claude/scout/tests")
-spec = importlib.util.spec_from_file_location("scoutv8", "/home/claude/scout/scoutv8.py")
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+spec = importlib.util.spec_from_file_location("scoutv8", str(HERE.parent / "scoutv8.py"))
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
 S.APP_DIR = pathlib.Path(tempfile.mkdtemp()); S.TOKEN_FILES = [S.APP_DIR / "token.txt"]
 (S.APP_DIR / "token.txt").write_text("lip_fake")
@@ -51,15 +52,15 @@ for argv, needles in checks:
 S.save_settings({})
 menu_inputs = [
     "1", "chess.com", "TestUser",          # profile (asks for account first)
-    "2", "y",                              # leaks + add to deck
-    "3",                                   # recommendations
-    "4", "King's Gambit",                  # check opening at my level
-    "5", "caro",                           # dossier
-    "6", "lichess", "TestUser", "n",       # scout, no prep deck
-    "8", "1", "Italian Game", "white",     # build deck: learn an opening
-    "8", "5",                              # show decks
-    "9", "4", "5", "0",                    # settings: new cards per day = 5
-    "7", "q",                              # train, quit immediately
+    "4", "y",                              # leaks + add to deck
+    "5",                                   # recommendations
+    "6", "King's Gambit",                  # check opening at my level
+    "7", "caro",                           # dossier
+    "8", "lichess", "TestUser", "n",       # scout, no prep deck
+    "10", "1", "Italian Game", "white",    # build deck: learn an opening
+    "10", "5",                             # show decks
+    "11", "4", "5", "0",                   # settings: new cards per day = 5
+    "9", "q",                              # train, quit immediately
     "0",
 ]
 out, dt = run([], menu_inputs)

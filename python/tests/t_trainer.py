@@ -1,6 +1,7 @@
 import sys, importlib.util, tempfile, pathlib, builtins, json
-sys.path.insert(0, "/home/claude/scout/tests")
-spec = importlib.util.spec_from_file_location("scoutv8", "/home/claude/scout/scoutv8.py")
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+spec = importlib.util.spec_from_file_location("scoutv8", str(HERE.parent / "scoutv8.py"))
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
 S.APP_DIR = pathlib.Path(tempfile.mkdtemp()); S.TOKEN_FILES = [S.APP_DIR / "token.txt"]
 (S.APP_DIR / "token.txt").write_text("lip_fake")

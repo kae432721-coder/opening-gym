@@ -1,4 +1,4 @@
-import sys, time, random
+import sys, pathlib, time, random
 sys.path.insert(0, "parts")
 exec(open("parts/p0_header.py").read())
 exec(open("parts/p1_engine.py").read())

@@ -33,7 +33,8 @@ def random_game(rng, prefix, plies):
 
 def make_games(user, n=400, seed=7, start_ts=1_700_000_000):
     import os
-    path = f"/tmp/fixture_games_{n}_{seed}.json"
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), f"fixture_games_{n}_{seed}.json")
     if os.path.exists(path):
         return json.load(open(path))
     out = _make_games(user, n, seed, start_ts)
