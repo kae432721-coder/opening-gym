@@ -4139,6 +4139,37 @@ def play_line(bd, ucis, max_n=99):
     return sans, boards, mvs
 
 
+SEVERITY = {"inaccuracy": 1, "miss": 2, "mistake": 2, "blunder": 3}
+
+
+def cp_for(code, white):
+    """Score code -> centipawns for `white`'s side, mates counted as 2000."""
+    if code is None:
+        return None
+    v = code if white else -code
+    if abs(code) >= MATE - 1000:
+        return 2000 if v > 0 else -2000
+    return max(-2000, min(2000, v))
+
+
+def material_verdict(b0, e, me_white, mv):
+    """'blunder'/'mistake' if the move throws away material the engine confirms is lost (even while still
+    winning), 'miss' if it lets a forced mate in 4 or fewer go, else None."""
+    cb, cpp = cp_for(e[0], me_white), cp_for(e[4], me_white)
+    if cb is None or cpp is None:
+        return None
+    mb, mp = mate_in(e[0], me_white), mate_in(e[4], me_white)
+    lost_mate = mb is not None and mb <= 4 and mp is None
+    if cb - cpp < 250 and not lost_mate:
+        return None
+    _, bb, bm = play_line(b0, e[1], 8)
+    _, pb, pm = play_line(b0, e[5] or [uci(mv)], 8)
+    lost = settled(bb, bm, me_white) - settled(pb, pm, me_white)
+    if cb - cpp >= 250 and lost >= 2.5:
+        return "blunder" if lost >= 4.5 else "mistake"
+    return "miss" if lost_mate else None
+
+
 def settled(boards, mvs, white):
     """Material for `white` at the end of a line, letting the side to move finish a pending exchange."""
     end = boards[-1]
@@ -4450,6 +4481,14 @@ def game_facts(g, entry):
         if cls in ("inaccuracy", "mistake", "blunder") and opp_gave >= 10 and wb >= 55 and loss >= 10 and wa >= prev_wa - 5:
             cls = "miss"                                   # the opponent slipped and you let it go
         acc = 100.0 if cls == "forced" else move_accuracy(wb, wa)
+        # Win chances hardly move when you are far ahead: giving away the queen at +18 still leaves 99%.
+        # Such moves are judged on the material they really give away, and a short mate let go is a miss.
+        if cls != "forced" and played != top:
+            up = material_verdict(b0, e, me_white, mvs[k])
+            if up and SEVERITY[up] > SEVERITY.get(cls, 0):
+                cls = up
+                loss = max(loss, 20.0 if up == "blunder" else 10.0)
+                acc = min(acc, {"blunder": 25.0, "mistake": 45.0, "miss": 60.0}[up])
         rec = {"k": k, "cls": cls, "ph": ph, "loss": round(loss, 1), "wb": round(wb, 1), "wa": round(wa, 1),
                "acc": round(acc, 1), "spent": spent, "left": left, "low": bool(left is not None and base and left < 0.1 * base)}
         F["moves"].append(rec)
