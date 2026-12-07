@@ -1571,7 +1571,7 @@
   }
   // Reviews keep the engine's numbers, so when the grading rules improve every saved game is graded again
   // (a few games at a time, so the page stays responsive). CLS_V goes up whenever classify() changes.
-  const CLS_V = 4;
+  const CLS_V = 5;
   let UPG = null;
   function upgradeReviews() {
     if (UPG) return UPG;

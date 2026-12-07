@@ -412,7 +412,8 @@
         if (!recapture && captureGain(P.board, mv.m) < 2) cls = "great";
       }
       // miss: the opponent just erred and this lets the chance slip, without losing more than that
-      if (BAD.has(cls) && k > 0 && recs[k - 1].loss >= 10 && wb >= 55 && wb - wa >= 10) {
+      const walksIntoMate = (() => { const sp = parseScore(e0.ps); return !!(sp && sp.mate != null && sp.mate < 0); })();
+      if (BAD.has(cls) && !walksIntoMate && !r.matLost && k > 0 && recs[k - 1].loss >= 10 && wb >= 55 && wb - wa >= 10) {
         const before = 100 - recs[k - 1].wb;          // our chances before their mistake
         if (wa >= before - 5) cls = "miss";
       }
