@@ -17,8 +17,12 @@ Two parts:
 
 **Practice** – SM-2 spaced repetition with relearning: new moves are shown with an arrow first, then quizzed; hints, show answer, auto-next, and an AI coach explanation when run inside Claude.
 
-**My games**
+**Getting started** – a four-step checklist on Today (get games, analyse them, pick openings, solve puzzles), keyboard shortcuts on `?`.
+
+**Games**
 - Get my games: type a Chess.com or Lichess username and download the last 100, 300 or 1000 games. If the site refuses a direct download, one-click download links appear instead.
+- Your opening explorer: every position from your own games, move by move, with how often you reached it and how you scored.
+- All your games: search, filter by result, colour and "not analysed yet", and open or review any game.
 - Or drop PGN/JSON files, or paste PGN.
 - Results by colour and time control, score against rating expectation, style profile (archetype, attack and solidity), your openings as White and as Black against 1.e4 and 1.d4, opponent replies that hurt you, built-in courses that match your games.
 - Build a "My repertoire" course from your most-played lines; import Chess Scout decks and opening leaks.
@@ -27,16 +31,25 @@ Two parts:
 - Every move labelled brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder or forced, with a plain-English reason (hung piece, allowed mate, what the best move would have won).
 - Accuracy per player (Lichess method) and by game phase, evaluation bar, evaluation graph with hover and click, key-moment chips, move list with icons, clock times.
 - Best-move arrows, "Show best move", "Retry this move" (the engine judges your try), AI coach, analyse deeper.
-- Scan your last 5–50 games at once; key moments across all games (blunders, mistakes, misses, great, brilliant); where you go wrong by phase and in time trouble; accuracy-over-time graph; list of reviewed games.
+- Game report like Chess.com's: coach summary, accuracy per player, move-label table, how each phase went, key moments, then "Start review" to step through the game or jump between key moves.
+- Analyse all: one click reviews every imported game in the background while you do something else; progress and time left show in the header on every page and in the tab title, it resumes after a reload, can be paused, and sends a browser notification when done.
+- Insights across all reviewed games: accuracy by colour, time control, phase and opening, and what goes wrong most; accuracy-over-time graph; key moments across games; list of reviewed games.
 
-**Puzzles** (made from your own reviewed games)
+**Puzzles**
+- Rated puzzles from the Lichess puzzle database (public domain), fetched live, near your rating and mixed with wins you missed in your own games; puzzle rating with weekly change and history graph.
+- Puzzle Rush: 3 minutes, 5 minutes or Survival, three strikes, puzzles getting harder as you go; from all puzzles, your weak themes or one theme; best scores and recent runs.
+- Themes: all Lichess themes (fork, pin, skewer, mates, endgames…) with your first-try success for each, practised as rated puzzles or as a rush.
+
+**Puzzles from your own games**
 - Blunder check: find a safe move where you blundered (the engine accepts any good move).
 - Missed wins: find the win you missed, up to three moves deep with the opponent replying.
 - Hall of fame: guess your own brilliant and great moves again, watch the game continue, or replay it in the review.
 - Eleven themes (hanging pieces, ignored threats, mate threats, forks, missed mates, free material and more) with first-try success bars, trends and a Train button each.
 - Puzzle rating with a history graph, spaced repetition per puzzle, daily sets, hints, solutions; puzzles from Fast scans are double-checked first.
 
-**Board** – drag, click or keyboard moves, legal-move dots, promotion picker, sliding pieces, move/capture/check sounds, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
+**Analysis** – a free board like Chess.com's: move pieces for either side, step back and branch, take back, flip, opening name, Stockfish evaluation with its two best lines and a best-move arrow, copy PGN or FEN, load a FEN or PGN. **Play the computer** at levels 1–10 as White, Black or random, resign or take back, then review the game in one click.
+
+**Board** – every board is usable: practise and solve on the practice and puzzle boards, play the next move of a course line yourself or wander off and explore, try your own ideas on the review board with the engine's verdict; drag, click or keyboard moves, legal-move dots, a frame on the square you're dragging over, promotion picker, sliding pieces, move/capture/check sounds, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
 
 **Progress and settings** – learned vs in-progress moves, 30-day activity chart, 7-day review forecast, course progress, toughest moves with a practice button; daily goal, new moves per day, auto-next, sounds, board theme, backup and restore, erase.
 
@@ -110,4 +123,4 @@ npm test             # course validation + famous-move labels with the real engi
 
 ## License
 
-Not chosen yet. GPL-3.0 is the simplest fit next to Stockfish.
+GPL-3.0, see [LICENSE](LICENSE). Puzzles come from the [Lichess puzzle database](https://database.lichess.org/#puzzles) (public domain) through the Lichess API.
