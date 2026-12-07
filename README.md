@@ -9,55 +9,66 @@ Two parts:
 - **`docs/`** – the Opening Gym web app (plain HTML and JavaScript, no build step). It lives in `docs/` so GitHub Pages can serve it straight from the `main` branch.
 - **`python/`** – Chess Scout (`scoutv8.py`), a command-line companion that studies Chess.com and Lichess profiles, checks every move of your games with Stockfish (mistakes, missed tactics, endgames, clock, openings, practice plan, puzzles from your games), and exports decks the web app can import.
 
-## Web app features
+## Web app: five places, nothing hidden
 
-**Today** – daily practice queue (reviews due plus new moves), daily goal ring, streak, practice calendar, opening of the day, daily "name that opening" quiz, puzzles due.
+The top bar has five sections and a settings gear. Every feature lives in exactly one of them, and Home lists them all, so you never have to hunt.
 
-**Courses** – 14 built-in courses (110 lines, 627 moves to learn, 208 explanations): Italian, London, Queen's Gambit, Caro-Kann, Sicilian, French, 1...e5, King's Indian and more, plus gambit, trap and gambit-refutation packs. Study a line move by move with comments, drill the whole line against the computer, search and filter, add courses to daily practice.
+| Section | What's there |
+|---|---|
+| **Home** | Today's to-do list (opening practice, games to analyse, puzzles from your games, a recommended opening, the daily quiz), your progress and practice calendar, and a short guide to every section. |
+| **Openings** | Search any opening, your daily practice, courses recommended for you, all courses, opening of the day, "Name that opening" quiz. |
+| **My games** | Get your games by username, analyse them with Stockfish, then four tabs: Overview, Games, Mistakes, Opening tree. |
+| **Puzzles** | Rated Lichess puzzles by theme, Puzzle Rush, puzzles from your own games. |
+| **Analysis** | Free board with engine help, play Stockfish at 10 levels, load FEN or PGN. |
+| **Settings** (gear) | Daily goal, board and sound, engine help per board, Lichess connection, backup and restore. |
 
-**Practice** – SM-2 spaced repetition with relearning: new moves are shown with an arrow first, then quizzed; hints, show answer, auto-next, and an AI coach explanation when run inside Claude.
+### Openings
 
-**Getting started** – a four-step checklist on Today (get games, analyse them, pick openings, solve puzzles), keyboard shortcuts on `?`.
+- **Search builds courses.** Type any opening ("Vienna", "Caro-Kann Advance", "Stafford") or the moves ("e4 e5 f4"). Ready-made courses come first. If there isn't one, one click (or Enter) builds a course from the [Lichess opening database](https://github.com/lichess-org/chess-openings) (CC0, over 3,000 named lines, loaded once from jsDelivr and cached for 45 days): one move for you in every position and the opponent's main replies, as named theory. The side is the one that plays the opening's last move; a link builds the course from the other side ("play against it").
+- **Recommended for you, built automatically.** After you get your games, courses appear here on their own, at most eight:
+  - your own repertoire from your most-played lines;
+  - your most common opening as White, as Black against 1.e4 and against 1.d4;
+  - openings where you score well below what your rating predicts;
+  - the opponent replies that cost you the most points.
+  
+  Each card says why it's there. A ready-made course is used when one is mostly about that opening; otherwise a database course is built. Recommendations you never add to practice are tidied away when they're refreshed.
+- **Rating-based picks.** Connect Lichess in Settings and the app asks the Lichess opening explorer how each choice scores at your rating (the same decision points as Chess Scout's menu 5: your first move, what to play after 1.e4 e5, against the Sicilian, the French, the London and so on). Your level is your latest rating in the time control you play most; Chess.com ratings are converted to Lichess ones ($0.65r + 770$ for blitz, $0.55r + 990$ for rapid, $0.60r + 880$ for daily). For each decision the top option is recommended (up to four) when it scores at least 1 point per 100 games better than an average game from the same position at your level, over 150+ games. A table under the cards shows every option's games, score and verdict. Without games, type your rating instead.
+- **Courses and practice.** 14 built-in courses (110 lines, 627 moves to learn, 208 explanations) plus every course built for you. Study a line move by move, play it on the board yourself or wander off and explore, drill a whole line, add courses to daily practice. Practice uses SM-2 spaced repetition: new moves are shown with an arrow first, then quizzed; hints, show answer, auto-next, and an AI coach explanation when run inside Claude.
 
-**Games**
-- Get my games: type a Chess.com or Lichess username and download the last 100, 300 or 1000 games. If the site refuses a direct download, one-click download links appear instead.
-- Your opening explorer: every position from your own games, move by move, with how often you reached it and how you scored.
-- All your games: search, filter by result, colour and "not analysed yet", and open or review any game.
-- Or drop PGN/JSON files, or paste PGN.
-- Results by colour and time control, score against rating expectation, style profile (archetype, attack and solidity), your openings as White and as Black against 1.e4 and 1.d4, opponent replies that hurt you, built-in courses that match your games.
-- Build a "My repertoire" course from your most-played lines; import Chess Scout decks and opening leaks.
+### My games
 
-**Review** (Stockfish 10 in the browser, up to three engines at once; Fast, Standard or Deep)
-- Every move labelled brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder or forced, with a plain-English reason (hung piece, allowed mate, what the best move would have won).
-- Accuracy per player (Lichess method) and by game phase, evaluation bar, evaluation graph with hover and click, key-moment chips, move list with icons, clock times.
-- Best-move arrows, "Show best move", "Retry this move" (the engine judges your try), AI coach, analyse deeper.
-- Game report like Chess.com's: coach summary, accuracy per player, move-label table, how each phase went, key moments, then "Start review" to step through the game or jump between key moves.
-- Analyse all: one click reviews every imported game in the background while you do something else; progress and time left show in the header on every page and in the tab title, it resumes after a reload, can be paused, and sends a browser notification when done.
-- Insights across all reviewed games: accuracy by colour, time control, phase and opening, and what goes wrong most; accuracy-over-time graph; key moments across games; list of reviewed games.
+- **Get your games**: type a Chess.com or Lichess username and download the last 100, 300 or 1000 games. If the site refuses a direct download, one-click download links appear instead. Other ways (drop PGN or Chess Scout JSON files, paste PGN, review a single game) sit behind one "Other ways" link.
+- **One analysis strip**: choose all games or the latest 5 to 50, Fast, Standard or Deep, and press Analyse. It runs in the background on every page, shows progress in the header and the tab title, resumes after a reload, can be paused, and notifies you when done.
+- **Overview**: accuracy insights (by colour, time control, phase, opening, what goes wrong most), accuracy over time, results by colour and time control against rating expectation, your style, your openings, opponent replies that hurt you, and a link to the openings built for you.
+- **Games**: every game with search and filters; open or review any of them. Reviews of pasted games or analysis-board games are listed too.
+- **Mistakes**: your key moments across all games (blunders, mistakes, misses, great and brilliant moves), where in the game they happen, time trouble, and a button to practise them as puzzles.
+- **Opening tree**: every position from your games, move by move, with how often you got there and how you scored.
+- **Game review** (Stockfish 10 in the browser, up to three engines at once): every move labelled brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder or forced, with a plain-English reason; accuracy per player and per phase; evaluation graph; a Chess.com-style report; best-move arrows, "Show best move", "Retry this move", AI coach, analyse deeper.
 
-**Puzzles**
-- Rated puzzles from the Lichess puzzle database (public domain), fetched live, near your rating and mixed with wins you missed in your own games; puzzle rating with weekly change and history graph.
-- Puzzle Rush: 3 minutes, 5 minutes or Survival, three strikes, puzzles getting harder as you go; from all puzzles, your weak themes or one theme; best scores and recent runs.
-- Themes: all Lichess themes (fork, pin, skewer, mates, endgames…) with your first-try success for each, practised as rated puzzles or as a rush.
+### Engine help: evaluation bar, best lines, threats
 
-**Puzzles from your own games**
-- Blunder check: find a safe move where you blundered (the engine accepts any good move).
-- Missed wins: find the win you missed, up to three moves deep with the opponent replying.
-- Hall of fame: guess your own brilliant and great moves again, watch the game continue, or replay it in the review.
-- Eleven themes (hanging pieces, ignored threats, mate threats, forks, missed mates, free material and more) with first-try success bars, trends and a Train button each.
-- Puzzle rating with a history graph, spaced repetition per puzzle, daily sets, hints, solutions; puzzles from Fast scans are double-checked first.
+Small "Engine" buttons sit beside the analysis board, the game review and the course boards: **Eval bar**, **Best lines** (Stockfish's top three with a green arrow) and **Threats** (what the opponent would play if it were their move again; a real threat gets a red arrow and is named, for example "White wants Qxf7#"). Defaults: on in Analysis (bar and lines), the bar only in game review, off in courses so they don't give the answers away. Settings has the same switches in one table. The engine never shows during practice, unsolved puzzles or a game against the computer.
 
-**Analysis** – a free board like Chess.com's: move pieces for either side, step back and branch, take back, flip, opening name, Stockfish evaluation with its two best lines and a best-move arrow, copy PGN or FEN, load a FEN or PGN. **Play the computer** at levels 1–10 as White, Black or random, resign or take back, then review the game in one click.
+### Puzzles
 
-**Board** – every board is usable: practise and solve on the practice and puzzle boards, play the next move of a course line yourself or wander off and explore, try your own ideas on the review board with the engine's verdict; drag, click or keyboard moves, legal-move dots, a frame on the square you're dragging over, promotion picker, sliding pieces, right-click square marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout.
-- Classic SVG pieces (the cburnett set used on Lichess).
-- Boards size themselves to the window, so the whole board is always on screen, and every square is the same whole number of pixels.
-- Back and forward buttons (and the left/right arrow keys) on puzzle and practice boards: look at the position before your opponent's last move, step through a solved puzzle, or replay the opening line so far. Each puzzle starts by playing in the opponent's last move.
-- Wooden move, capture, castling and check sounds and soft chimes for right and wrong answers, all synthesised in the browser (no sound files), with a volume setting.
+- Rated puzzles from the Lichess puzzle database (public domain), near your rating and mixed with wins you missed in your own games; puzzle rating with weekly change and history graph.
+- Puzzle Rush: 3 minutes, 5 minutes or Survival; from all puzzles, your weak themes or one theme.
+- Themes: all Lichess themes with your first-try success for each.
+- From your own games: blunder checks, missed wins (up to three moves deep), and your own brilliant and great moves to find again; spaced repetition per puzzle.
 
-**Progress and settings** – learned vs in-progress moves, 30-day activity chart, 7-day review forecast, course progress, toughest moves with a practice button; daily goal, new moves per day, auto-next, sounds, board theme, backup and restore, erase.
+### Analysis
 
-Progress is saved in the browser (localStorage). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those two are simply hidden, and backups download as a JSON file from Preferences.
+Move pieces for either side, step back and branch, take back, flip, opening name, engine help, copy PGN or FEN, load a FEN or PGN. **Play the computer** at levels 1-10 as White, Black or random, resign or take back, then review the game in one click.
+
+### Boards
+
+Drag, click or keyboard moves, legal-move dots, promotion picker, sliding pieces, right-click marks and arrows, three board themes, optional coordinates, light and dark mode, phone layout. Classic SVG pieces (the cburnett set used on Lichess). Boards size themselves so the whole board is always on screen with equal squares. Back and forward buttons and arrow keys on every board. Move, capture, castling and check sounds synthesised in the browser, with a volume setting. Keyboard shortcuts on `?`.
+
+### Your data and the Lichess connection
+
+Progress is saved in the browser (localStorage, plus IndexedDB for game reviews and caches). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those are hidden, and backups download as a JSON file from Settings.
+
+The Lichess opening explorer needs a Lichess login. **Connect Lichess** in Settings uses Lichess's OAuth with PKCE (no app registration, no scopes, nothing is posted to your account); you can also paste a personal token made at lichess.org/account/oauth/token with no permissions ticked. The token stays in this browser only and is never part of backups; **Disconnect** deletes it and revokes it at Lichess. Explorer answers are cached for 7 days.
 
 ### Host it on GitHub Pages
 
@@ -149,7 +160,8 @@ npm test             # course validation + famous-move labels with the real engi
 ## Credits
 
 - [Stockfish](https://github.com/official-stockfish/Stockfish) and [Stockfish.js](https://github.com/nmrugg/stockfish.js): GPLv3, loaded from a CDN at run time.
-- Opening names are a subset of the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) list (CC0).
+- Opening names and database courses come from the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) list (CC0), loaded from jsDelivr at run time; `docs/names.js` keeps a small subset for offline use.
+- Rating-based recommendations use the [Lichess opening explorer](https://lichess.org/api#tag/Opening-Explorer) (needs a Lichess login).
 - Accuracy and win% formulas follow [Lichess](https://lichess.org/page/accuracy).
 - Chess pieces: the cburnett set by Colin M.L. Burnett, taken from [Lichess chessground](https://github.com/lichess-org/chessground) 10.5.0 (GPL-3.0-or-later), embedded in `docs/index.html`.
 
