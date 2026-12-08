@@ -195,6 +195,9 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
 <!-- COURSES -->
 <style>
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 18px}
+.subtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 14px}.subtabs a{padding:10px 16px;font-weight:650;color:var(--mute);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
+.subtabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--accent)}.subtabs a:hover{color:var(--ink)}
+:root{--div-pos:light-dark(#257de0,#338ced);--div-neg:light-dark(#ec4647,#eb6263)}
 .filters button{font:inherit;font-weight:600;min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 .filters button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:light-dark(#fff,#0f1512)}
 .filters input{flex:1;min-width:200px}
@@ -223,6 +226,7 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
   .badge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:color-mix(in srgb,var(--green) 18%,var(--panel));color:var(--green)}
   .head-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
   </style>
+  <nav class="subtabs" aria-label="Openings and gambits"><a href="#courses" aria-current="page">Openings</a><a href="#gambits">Gambits</a></nav>
   <div class="pagehead"><h2>Openings</h2><p>Learn openings move by move: each move comes back just before you'd forget it. Search any opening; if there is no ready-made course, one is built for you from the Lichess opening database.</p></div>
   <div class="osearch"><input type="search" id="c-search" placeholder="Find any opening: Vienna, Caro-Kann, Stafford, London..." aria-label="Find an opening" autocomplete="off"></div>
   <div class="panel" id="c-results" hidden></div>
@@ -233,6 +237,37 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
     <div class="grid" id="c-list"></div>
     <div class="cols"><div class="panel" id="t-ootd"></div><div class="panel"><h3>Name that opening</h3><p id="t-quiz"></p><a class="btn ghost" href="#quiz">Play today's quiz</a></div></div>
   </div>
+</section>
+
+<!-- GAMBITS -->
+<section id="v-gambits" class="view" hidden>
+  <style>
+  .gb-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 14px}.gb-bar .filters{margin:0}.gb-bar select{min-height:40px}
+  #gb-you{margin:0 0 12px;font-size:15px}#gb-you input{min-height:36px}
+  .gb-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:6px 0 8px}
+  .gb-t{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font-size:14px}
+  .gb-t th,.gb-t td{padding:7px 6px;text-align:center;border-bottom:1px solid var(--line);border-left:2px solid var(--panel)}
+  .gb-t thead th{font-size:12.5px;font-weight:650;color:var(--mute);white-space:nowrap;background:var(--panel)}.gb-t thead th small{display:block;color:var(--green);font-weight:800}
+  .gb-t tbody th{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1;min-width:150px;font-weight:650;border-left:0}.gb-t tbody th small{display:block;font-weight:400;color:var(--mute);font-size:12px}
+  .gb-t td b{display:block;font-size:15px;font-variant-numeric:tabular-nums}.gb-t td small{color:var(--ink);opacity:.75;font-size:11.5px;font-variant-numeric:tabular-nums}
+  .gb-t td.na{color:var(--mute)}.gb-t th.gb-you,.gb-t td.gb-you{box-shadow:inset 2px 0 0 var(--green),inset -2px 0 0 var(--green)}
+  .gb-t tr:last-child th,.gb-t tr:last-child td{border-bottom:0}
+  .gb-pick{margin:4px 0 0;padding-left:20px}.gb-pick li{margin:4px 0}.gb-pick a{font-weight:650}
+  .gb-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+  .gb-snd{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;border:1px solid var(--line)}
+  .gb-snd.s-sound{background:color-mix(in srgb,var(--ok) 16%,var(--panel))}.gb-snd.s-playable{background:var(--soft)}
+  .gb-snd.s-risky{background:color-mix(in srgb,#d08a00 18%,var(--panel))}.gb-snd.s-unsound{background:color-mix(in srgb,var(--no) 16%,var(--panel))}
+  #gb-list .card p.mv{font-size:14px;color:var(--mute);margin:.2em 0}
+  </style>
+  <nav class="subtabs" aria-label="Openings and gambits"><a href="#courses">Openings</a><a href="#gambits" aria-current="page">Gambits</a></nav>
+  <div class="pagehead"><h2>Gambits</h2><p>Give up a pawn (or more) for speed and attack. See how each gambit really scores at your rating, then learn it move by move like any other course.</p></div>
+  <div class="gb-bar"><div class="filters" id="gb-side" role="group" aria-label="Side"><button data-act="gb-side" data-s="all">All</button><button data-act="gb-side" data-s="w">White</button><button data-act="gb-side" data-s="b">Black</button></div>
+    <label class="small" for="gb-speed">Time control</label><select id="gb-speed"><option value="blitz">Blitz</option><option value="rapid">Rapid</option></select></div>
+  <p id="gb-you"></p>
+  <div class="panel" id="gb-best" hidden></div>
+  <div class="panel"><h3>How each gambit scores by rating</h3><div id="gb-table"></div></div>
+  <div class="head-row"><h3 style="margin:0">Gambit courses</h3></div>
+  <div class="grid" id="gb-list"></div>
 </section>
 
 <!-- ONE COURSE -->
@@ -811,10 +846,11 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261208h"></script>
-<script src="names.js?v=20261208h"></script>
-<script src="courses.js?v=20261208h"></script>
-<script src="review.js?v=20261208h"></script>
-<script src="app.js?v=20261208h"></script>
+<script src="engine.js?v=20261208k"></script>
+<script src="names.js?v=20261208k"></script>
+<script src="courses.js?v=20261208k"></script>
+<script src="gambits.js?v=20261208k"></script>
+<script src="review.js?v=20261208k"></script>
+<script src="app.js?v=20261208k"></script>
 </body>
 </html>

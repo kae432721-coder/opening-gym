@@ -126,8 +126,11 @@
 
   let COURSES = [];            // compiled, built-in + custom
   const byId = new Map();
+  // each gambit is also a course (one answer per position), listed in the Gambits section
+  const gambitCourses = () => (window.GAMBITS || []).map((g) => ({ id: "gb-" + g.id, name: g.name, side: g.side, kind: "repertoire", level: g.level,
+    tags: ["gambit", g.family], blurb: g.idea, lines: g.lines, gambit: g.id }));
   function rebuildCourses() {
-    COURSES = (window.COURSES || []).concat(state.custom || []).map(compileCourse);
+    COURSES = (window.COURSES || []).concat(gambitCourses()).concat(state.custom || []).map(compileCourse);
     byId.clear();
     COURSES.forEach((cc) => byId.set(cc.course.id, cc));
   }
@@ -3003,10 +3006,10 @@
 
   /* ------------------------------------------------------------ rendering */
   let route = "today", lastAnalysis = null, lastScreen = "";
-  const views = ["today", "courses", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
+  const views = ["today", "courses", "gambits", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
   function go(r) { if (location.hash !== "#" + r) { location.hash = r; } else render(); }
   // the nav has five places; every screen belongs to one of them
-  const SECTION = { today: "today", courses: "courses", course: "courses", quiz: "courses", practice: "courses", games: "games", review: "games", puzzles: "puzzles", analysis: "analysis", prefs: "prefs" };
+  const SECTION = { today: "today", courses: "courses", gambits: "courses", course: "courses", quiz: "courses", practice: "courses", games: "games", review: "games", puzzles: "puzzles", analysis: "analysis", prefs: "prefs" };
   let jumpTo = null;
   function readRoute() {
     let h = (location.hash || "").slice(1);
@@ -3046,7 +3049,7 @@
     const screen = name === "review" ? "review:" + !!RV : name === "puzzles" ? "puzzles:" + !!(LP || (PZ && (PZ.cur || PZ.finished))) : route;
     if (screen !== lastScreen) { lastScreen = screen; window.scrollTo(0, 0); }
     const v = $("#v-" + name); if (v) v.hidden = false;
-    ({ today: renderToday, courses: renderCourses, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
+    ({ today: renderToday, courses: renderCourses, gambits: renderGambits, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
     fitBoards();
     if (jumpTo) { const el = $(jumpTo); jumpTo = null; if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" })); }
@@ -3691,6 +3694,126 @@
   }
 
   let cFilter = "all", cSearch = "";
+  /* ------------------------------------------------------------ gambits: how each scores at each rating, and a course for each */
+  // Lichess explorer answers for the position before the gambit move, with the moves list (the gambit move is one of them)
+  async function explorerMoves(sans, speed, grp) {
+    const p = new URLSearchParams({ variant: "standard", fen: E.START_FEN, moves: "40", topGames: "0", recentGames: "0", speeds: LI_SPEED[speed] || "blitz", ratings: String(grp) });
+    if (sans.length) p.set("play", toUcis(sans).join(","));
+    const url = "https://explorer.lichess.ovh/lichess?" + p.toString(), key = "lixm:" + url;
+    const c = await IDB.get(key); if (c && Date.now() - c.at < 7 * 86400000) return c.d;
+    let r;
+    try { r = await fetch(url, { headers: { Authorization: "Bearer " + liToken(), Accept: "application/json" } }); }
+    catch (e) { const e2 = new Error("Couldn't reach the Lichess opening explorer from this page."); e2.net = true; throw e2; }
+    if (r.status === 401) { const e = new Error("Lichess says the token is no longer valid. Connect again in Settings."); e.auth = true; throw e; }
+    if (r.status === 429) { const e = new Error("Lichess asks us to slow down."); e.rate = true; throw e; }
+    if (!r.ok) throw new Error("Lichess explorer: HTTP " + r.status);
+    const j = await r.json();
+    const d = { white: j.white || 0, draws: j.draws || 0, black: j.black || 0, moves: (j.moves || []).map((m) => ({ san: m.san, white: m.white || 0, draws: m.draws || 0, black: m.black || 0 })) };
+    IDB.set(key, { at: Date.now(), d });
+    return d;
+  }
+  const GB_GROUPS = [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+  // a Lichess rating band as Chess.com ratings for this speed (the app's usual conversion, run backwards)
+  function gbBandLabel(grp, speed) {
+    const back = (L) => Math.round((speed === "rapid" ? (L - 990) / 0.55 : (L - 770) / 0.65) / 50) * 50;
+    const i = GB_GROUPS.indexOf(grp), lo = back(grp), hi = i < GB_GROUPS.length - 1 ? back(GB_GROUPS[i + 1]) : null;
+    return i === 0 ? `under ${hi}` : hi == null ? `${lo}+` : `${lo}-${hi}`;
+  }
+  const gbSound = (g) => { const v = (g.side === "w" ? 1 : -1) * (g.ev || 0) / 100; return { v, t: v > -0.35 ? "Sound" : v > -0.75 ? "Playable" : v > -1.25 ? "Risky" : "Unsound" }; };
+  let GB = { side: "all", speed: null, data: {}, busy: false, err: "", prog: 0, wait: false };
+  const gbCell = (g, speed, grp) => ((GB.data[speed] || {})[g.id] || {})[grp] || null;
+  // fill the table: one explorer call per gambit and rating band (cached for a week)
+  async function gbLoad(speed) {
+    if (GB.busy || !liToken()) return;
+    GB.busy = true; GB.err = ""; GB.prog = 0;
+    const todo = [];
+    (window.GAMBITS || []).forEach((g) => GB_GROUPS.forEach((grp) => { if (!gbCell(g, speed, grp)) todo.push([g, grp]); }));
+    let done = 0;
+    for (const [g, grp] of todo) {
+      if (route !== "gambits" || GB.speed !== speed) break;            // carries on when you come back
+      const key = g.moves.split(" "), before = key.slice(0, -1), last = key[key.length - 1].replace(/[+#]/g, "");
+      let d = null;
+      for (let tries = 0; tries < 4 && !d; tries++) {
+        try { d = await explorerMoves(before, speed, grp); }
+        catch (e) {
+          if (e.rate) { GB.wait = true; renderGambits(); await new Promise((r) => setTimeout(r, 61000)); GB.wait = false; continue; }
+          GB.err = e.message; GB.busy = false; renderGambits(); return;
+        }
+      }
+      if (d) {
+        const mv = d.moves.find((m) => m.san.replace(/[+#]/g, "") === last) || { white: 0, draws: 0, black: 0 };
+        const white = g.side === "w", n = mv.white + mv.draws + mv.black;
+        const rest = { white: d.white - mv.white, draws: d.draws - mv.draws, black: d.black - mv.black }, nb = rest.white + rest.draws + rest.black;
+        const sc = (x, k) => (k ? 100 * ((white ? x.white : x.black) + x.draws / 2) / k : null);
+        const cell = { n, s: sc(mv, n), base: sc(rest, nb), nb };
+        cell.diff = cell.s != null && cell.base != null ? cell.s - cell.base : null;
+        const sp = GB.data[speed] || (GB.data[speed] = {}); (sp[g.id] || (sp[g.id] = {}))[grp] = cell;
+      }
+      done++; GB.prog = done / todo.length;
+      if (done % 4 === 0 || done === todo.length) renderGambits();
+    }
+    GB.busy = false; renderGambits();
+  }
+  // a cell's colour: how much better (blue) or worse (red) the gambit scores than the other moves from the same position
+  function gbTint(c) {
+    if (!c || c.n < 100 || c.diff == null || Math.abs(c.diff) < 1) return "";
+    const d = clamp(c.diff, -12, 12), a = Math.round(Math.min(72, 10 + Math.abs(d) * 5.2));
+    return `background:color-mix(in srgb,${d > 0 ? "var(--div-pos)" : "var(--div-neg)"} ${a}%,var(--panel))`;
+  }
+  const gbSigned = (x, dp) => { const r = Math.abs(x).toFixed(dp || 0); return +r === 0 ? "0" : `${x > 0 ? "+" : "−"}${r}`; };
+  function renderGambits() {
+    if (route !== "gambits") return;
+    const ALL = window.GAMBITS || [], G = ALL.filter((g) => GB.side === "all" || g.side === GB.side);
+    const lvl = myLevel(), li = liToken();
+    const speed = GB.speed || (lvl && lvl.speed === "rapid" ? "rapid" : "blitz");
+    GB.speed = speed;
+    const youGrp = lvl && lvl.lr ? Math.max(...GB_GROUPS.filter((g) => g <= lvl.lr).concat([1000])) : null;
+    $$("#gb-side button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === GB.side));
+    $("#gb-speed").value = speed;
+    const asCc = lvl ? (lvl.site === "chesscom" && lvl.speed === speed ? lvl.r : Math.round((speed === "rapid" ? (lvl.lr - 990) / 0.55 : (lvl.lr - 770) / 0.65) / 10) * 10) : null;
+    $("#gb-you").innerHTML = lvl ? `Your level: about Chess.com ${asCc} in ${esc(speed)}${lvl.site === "chesscom" && lvl.speed === speed ? "" : ` (from your ${lvl.site === "chesscom" ? "Chess.com" : "Lichess"} ${esc(lvl.speed)} rating ${lvl.r})`}. Your column is marked.`
+      : `<label for="gb-rating">Your Chess.com rating</label> <input type="number" id="gb-rating" min="100" max="3200" step="10" style="width:6.5em"> <button class="btn ghost sm" data-act="gb-rating">Save</button> <span class="small">to mark your column and pick gambits for your level.</span>`;
+    // the table
+    const box = $("#gb-table");
+    if (!li) box.innerHTML = `<p class="small">How each gambit scores at each rating comes from the Lichess opening database. <a href="#prefs">Connect Lichess in Settings</a> (free, nothing is posted) and the table fills in here. The courses below work without it.</p>`;
+    else {
+      if (!GB.busy && !GB.err && ALL.some((g) => GB_GROUPS.some((grp) => !gbCell(g, speed, grp)))) setTimeout(() => gbLoad(speed), 0);
+      const k = youGrp || 1400;
+      const rank = (g) => { const c = gbCell(g, speed, k); return c && c.n >= 100 && c.diff != null ? c.diff : -99; };
+      const rows = G.slice().sort((a, b) => (a.side !== b.side ? (a.side === "w" ? -1 : 1) : rank(b) - rank(a)));
+      const any = rows.some((g) => GB_GROUPS.some((grp) => gbCell(g, speed, grp)));
+      const head = `<tr><th scope="col">Gambit</th>${GB_GROUPS.map((grp) => `<th scope="col"${grp === youGrp ? ` class="gb-you"` : ""}>${gbBandLabel(grp, speed)}${grp === youGrp ? "<small>you</small>" : ""}</th>`).join("")}</tr>`;
+      const body = rows.map((g) => `<tr><th scope="row"><a href="#course-gb-${esc(g.id)}">${esc(g.name)}</a><small>${g.side === "w" ? "White" : "Black"}</small></th>${GB_GROUPS.map((grp) => {
+        const c = gbCell(g, speed, grp), you = grp === youGrp ? "gb-you" : "";
+        if (!c) return `<td class="na ${you}"></td>`;
+        if (c.n < 100) return `<td class="na ${you}" title="${esc(`${g.name}: only ${c.n} games at Chess.com ${gbBandLabel(grp, speed)}`)}">·</td>`;
+        const t = `${g.name}, Chess.com ${gbBandLabel(grp, speed)} ${speed}: ${g.side === "w" ? "White" : "Black"} scores ${c.s.toFixed(0)}% in ${c.n.toLocaleString()} games. The other moves from the same position score ${c.base == null ? "?" : c.base.toFixed(0) + "%"} (${gbSigned(c.diff, 1)}).`;
+        return `<td class="${you}" style="${gbTint(c)}" title="${esc(t)}"><b>${c.s.toFixed(0)}</b><small>${gbSigned(c.diff)}</small></td>`;
+      }).join("")}</tr>`).join("");
+      box.innerHTML = (GB.busy ? `<p class="small">${GB.wait ? "Lichess asked us to slow down; carrying on in a minute." : `Loading from the Lichess opening database: ${Math.round(GB.prog * 100)}%. It's saved for a week after this.`}</p><progress max="1" value="${GB.prog.toFixed(3)}"></progress>` : "")
+        + (GB.err ? `<p class="small" style="color:var(--no)">${esc(GB.err)} <button class="btn ghost sm" data-act="gb-retry">Try again</button></p>` : "")
+        + (any ? `<div class="gb-wrap"><table class="gb-t"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+          <p class="small">Columns are Chess.com ${esc(speed)} ratings (converted from the Lichess bands the games come from). Big number: the gambit side's score in %. Small number and colour: how many points per 100 games the gambit scores better (blue) or worse (red) than the other moves from the same position. A dot means under 100 games.</p>` : "");
+    }
+    // the best picks for you
+    const pick = (side) => (youGrp && li ? ALL.filter((g) => g.side === side).map((g) => ({ g, c: gbCell(g, speed, youGrp) })).filter((x) => x.c && x.c.n >= 200 && x.c.diff != null && x.c.diff > 0).sort((a, b) => b.c.diff - a.c.diff).slice(0, 3) : []);
+    const pw = pick("w"), pb = pick("b");
+    $("#gb-best").hidden = !(pw.length || pb.length);
+    if (pw.length || pb.length) {
+      const item = (x) => `<li><a href="#course-gb-${esc(x.g.id)}">${esc(x.g.name)}</a> <span class="small">${x.c.s.toFixed(0)}%, ${gbSigned(x.c.diff, 1)} vs other moves, ${x.c.n.toLocaleString()} games</span></li>`;
+      $("#gb-best").innerHTML = `<h3>Best at your rating</h3><p class="small">Chess.com ${esc(gbBandLabel(youGrp, speed))}, ${esc(speed)}: the gambits that beat the alternatives by the most.</p><div class="cols">${pw.length ? `<div><h4>As White</h4><ol class="gb-pick">${pw.map(item).join("")}</ol></div>` : ""}${pb.length ? `<div><h4>As Black</h4><ol class="gb-pick">${pb.map(item).join("")}</ol></div>` : ""}</div>`;
+    }
+    // a course for every gambit, like the Openings section
+    $("#gb-list").innerHTML = G.map((g) => {
+      const cc = byId.get("gb-" + g.id); if (!cc) return "";
+      const sd = gbSound(g);
+      const best = GB_GROUPS.map((grp) => ({ grp, c: gbCell(g, speed, grp) })).filter((x) => x.c && x.c.n >= 200 && x.c.diff != null).sort((a, b) => b.c.diff - a.c.diff)[0];
+      const extra = `<p class="mv">${esc(E.numbered(g.moves.split(" ")))}</p><p>${esc(g.idea)}</p>
+        <p class="gb-tags"><span class="gb-snd s-${sd.t.toLowerCase()}" title="Stockfish 18 at depth 22, just after the gambit move, from the gambit side's point of view">Stockfish: ${sd.t} (${gbSigned(sd.v, 1)})</span>${best ? `<span class="badge">Best at Chess.com ${esc(gbBandLabel(best.grp, speed))}</span>` : ""}</p>`;
+      return courseCard(cc, extra);
+    }).join("");
+  }
+
   function renderCourses() {
     if (!ODB.list || !ODB.full) loadOdb().then(() => { if (route === "courses" && cSearch.trim()) renderSearch(); });
     renderSearch();
@@ -3719,6 +3842,7 @@
       if (cFilter === "b") return c.side === "b";
       if (cFilter === "pack") return c.kind === "pack" && !c.custom;
       if (cFilter === "mine") return !!c.custom;
+      if (c.gambit) return false;
       return !c.rec || state.enabled[c.id];
     });
     $$("#c-filter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === cFilter));
@@ -3745,7 +3869,7 @@
     if (studyPos.l >= cc.lines.length) { studyPos.l = 0; studyEx = null; }
     const L = cc.lines[studyPos.l];
     if (studyPos.ply > L.moves.length) studyPos.ply = L.moves.length;
-    $("#co-head").innerHTML = `<p class="crumb"><a href="#courses">Openings</a></p><h2>${esc(c.name)}</h2><p>${esc(c.blurb)}</p>
+    $("#co-head").innerHTML = `<p class="crumb">${c.gambit ? `<a href="#gambits">Gambits</a>` : `<a href="#courses">Openings</a>`}</p><h2>${esc(c.name)}</h2><p>${esc(c.blurb)}</p>
       <div class="row"><button class="btn" data-act="course-practice" data-c="${esc(id)}">${s.due ? `Review ${s.due} due` : "Learn new moves"}</button>
       <button class="btn ghost" data-act="toggle" data-c="${esc(id)}">${on ? "Remove from daily practice" : "Add to daily practice"}</button>
       ${c.custom ? `<button class="btn ghost danger" data-act="del-custom" data-c="${esc(id)}">Delete this course</button>` : ""}</div>
@@ -3923,6 +4047,9 @@
     else if (a === "jump") { studyPos.ply = +el.dataset.p; studyEx = null; renderCourse(); }
     else if (a === "co-ex-back") { studyEx = null; renderCourse(); }
     else if (a === "co-ex-analyse") { const L = byId.get(studyPos.c).lines[studyPos.l]; const sans = L.moves.slice(0, studyEx ? studyEx.base : studyPos.ply).map((m) => m.san).concat(studyEx ? studyEx.sans : []); openAnalysis({ sans, orient: L.side, note: `From the course line "${L.name}".` }); }
+    else if (a === "gb-side") { GB.side = el.dataset.s; renderGambits(); }
+    else if (a === "gb-retry") { GB.err = ""; gbLoad(GB.speed); }
+    else if (a === "gb-rating") { const v = +($("#gb-rating") || {}).value; if (v >= 100 && v <= 3200) { state.settings.myRating = { r: v, site: "chesscom", speed: GB.speed || "blitz" }; touch(); renderGambits(); } else toast("Type your Chess.com rating, for example 1200."); }
     else if (a === "an-go") anGo(+el.dataset.p);
     else if (a === "an-step") anGo((AN ? AN.ply : 0) + (+el.dataset.d));
     else if (a === "an-flip") { if (AN) { AN.orient = AN.orient === "w" ? "b" : "w"; renderAnalysis(); } }
@@ -4140,6 +4267,7 @@
     $("#s-auto").addEventListener("change", (e) => { state.settings.autoNext = e.target.checked; touch(); });
     $("#s-coords").addEventListener("change", (e) => { state.settings.coords = e.target.checked; touch(); });
     $("#gl-q").addEventListener("input", (e) => { GL.q = e.target.value; GL.show = 50; renderGmList(); });
+    $("#gb-speed").addEventListener("change", (e) => { GB.speed = e.target.value; GB.err = ""; renderGambits(); });
     $("#pt-speed").addEventListener("change", (e) => { PT.speed = e.target.value; renderPatterns(); });
     $("#gl-todo").addEventListener("change", (e) => { GL.todo = e.target.checked; renderGmList(); });
     $("#rush-theme").addEventListener("change", (e) => { rushTheme = e.target.value; renderPzHub(); });
