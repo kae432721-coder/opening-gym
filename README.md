@@ -16,11 +16,19 @@ The top bar has five sections and a settings gear. Every feature lives in exactl
 | Section | What's there |
 |---|---|
 | **Home** | Today's to-do list (opening practice, games to analyse, puzzles from your games, a recommended opening, the daily quiz), your progress and practice calendar, and a short guide to every section. |
-| **Openings** | Search any opening, your daily practice, courses recommended for you, all courses, opening of the day, "Name that opening" quiz. |
+| **Openings** | Search any opening, your daily practice, courses recommended for you, all courses, opening of the day, "Name that opening" quiz. A second tab, **Gambits**, has its own page (below). |
 | **My games** | Get your games by username, analyse them with Stockfish, then six tabs: Overview, Games, Best games, Patterns, Mistakes, Opening tree. |
 | **Puzzles** | Rated Lichess puzzles by theme, Puzzle Rush, puzzles from your own games. |
 | **Analysis** | Free board with engine help, play Stockfish at 10 levels, load FEN or PGN. |
 | **Settings** (gear) | Colour theme (nine handpicked gradients: Forest, Ocean, Lagoon, Royal, Aurora, Berry, Sunset, Walnut, Graphite) and light, dark or match-your-device mode; daily goal, board and sound, engine help per board, Lichess connection, backup and restore. |
+
+### Gambits
+
+The Gambits tab (next to Openings) covers 20 gambits: King's, Evans, Danish, Scotch, Göring, Vienna, Smith-Morra, Blackmar-Diemer, Staunton and Halloween for White; Stafford, Latvian, Elephant, Englund, Budapest, Albin, Benko, Marshall, Schliemann and Traxler for Black.
+
+- **How each scores by rating.** A table with a row per gambit and a column per Chess.com rating band (blitz or rapid). Each cell is the gambit side's score in Lichess games at that level, and how many points per 100 games it scores better (blue) or worse (red) than the other moves from the same position. The data comes from the Lichess opening explorer (connect Lichess in Settings; one request per gambit and band, saved for a week). Lichess bands are shown as Chess.com ratings with the same conversion the app uses elsewhere, so the columns are approximate. Your column is marked, and "Best at your rating" lists the three gambits per colour that beat the alternatives by the most there.
+- **Soundness.** Each gambit shows Stockfish 18's verdict at depth 22 just after the gambit move, from the gambit side's view: Sound (better than −0.35), Playable (to −0.75), Risky (to −1.25) or Unsound.
+- **Courses.** Every gambit is also a course with 2 to 5 lines (the main ways to accept it, decline it and the traps), with short notes, and works like any other course: add it to daily practice and the moves come back just before you'd forget them. Every line was checked for legal moves and one answer per position, and every move of the gambit side was checked with Stockfish 18 (the gambit moves themselves cost something by design, and one Stafford trap line keeps 5...Ne4, noted in the course, because it sets the trap).
 
 ### Openings
 
