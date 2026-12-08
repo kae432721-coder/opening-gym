@@ -315,7 +315,9 @@ progress{width:100%;height:10px}
   .tabbar{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:4px 0 16px;overflow-x:auto;scrollbar-width:none}
   .tabbar button{font:inherit;font-weight:700;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:10px 14px;color:var(--mute);cursor:pointer;white-space:nowrap}
   .tabbar button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
-  @media(max-width:480px){.tabbar button{padding:10px 9px}}
+  .tabbar button{flex:none}.tabbar .sm{display:none}
+  @media(max-width:480px){.tabbar button{padding:10px 9px}.tabbar .lg{display:none}.tabbar .sm{display:inline}}
+  @media(max-width:420px){.tabbar{gap:0}.tabbar button{padding:10px 5px;font-size:15px}}
   @media(max-width:760px){.getbar{grid-template-columns:minmax(0,1fr) auto}.getbar .seg{grid-column:1/-1}.more-add{grid-template-columns:minmax(0,1fr)}}
   </style>
   <div class="pagehead"><h2>My games</h2><p>Get your games, let Stockfish check every move, and see where you win and lose points. Everything runs in your browser.</p></div>
@@ -339,12 +341,71 @@ progress{width:100%;height:10px}
       <button class="btn" id="rv-all" data-act="rv-scan">Analyse</button></div>
     <div id="rv-scanst" style="flex-basis:100%"></div>
   </div>
-  <div class="tabbar" id="gm-tabs" role="tablist" hidden><button data-act="gm-tab" data-t="overview" role="tab">Overview</button><button data-act="gm-tab" data-t="games" role="tab">Games</button><button data-act="gm-tab" data-t="mistakes" role="tab">Mistakes</button><button data-act="gm-tab" data-t="tree" role="tab">Opening tree</button></div>
+  <div class="tabbar" id="gm-tabs" role="tablist" hidden><button data-act="gm-tab" data-t="overview" role="tab"><span class="lg">Overview</span><span class="sm">Stats</span></button><button data-act="gm-tab" data-t="games" role="tab">Games</button><button data-act="gm-tab" data-t="best" role="tab"><span class="lg">Best games</span><span class="sm">Best</span></button><button data-act="gm-tab" data-t="patterns" role="tab">Patterns</button><button data-act="gm-tab" data-t="mistakes" role="tab">Mistakes</button><button data-act="gm-tab" data-t="tree" role="tab"><span class="lg">Opening tree</span><span class="sm">Tree</span></button></div>
   <div data-gt="overview">
     <div class="kpi" id="rv-kpi"></div>
     <div class="panel" id="rv-insights" hidden><h3>Insights from your reviewed games</h3><p class="small">Your average accuracy split different ways. Bars run from 0 to 100%.</p><div class="ins-grid" id="rv-ins"></div></div>
     <div class="panel" id="rv-trendbox" hidden><h3>Your accuracy over time</h3><p class="small">One point per reviewed game, oldest on the left. Hover or use the arrow keys for each game.</p><div id="rv-trend" class="lcw"></div><p class="small" id="rv-trend-n"></p><details><summary class="small">Show as a table</summary><div class="scroll" id="rv-trend-t"></div></details></div>
     <div id="gm-out"></div>
+  </div>
+  <div data-gt="best" hidden>
+    <section class="panel" id="im-box">
+      <style>
+      .im-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px;margin-top:12px}
+      .imm{display:grid;grid-template-columns:136px minmax(0,1fr);grid-template-areas:"b h" "b x";column-gap:14px;background:var(--soft);border-radius:12px;padding:12px;align-items:start;align-content:start}
+      .imm-b{grid-area:b;border:0;padding:0;background:none;cursor:pointer;display:block;width:136px;border-radius:6px}.imm-h{grid-area:h}.imm-x{grid-area:x}
+      .imm h4{margin:0 0 2px;font-size:17px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.imm h4 small{font-weight:400}
+      .imm-rank{font-weight:800;color:var(--accent)}
+      .imm small{color:var(--mute);font-size:13px;display:block}.imm h4 small,.imm-acc small{display:inline}
+      .imm-acc{margin:6px 0 0}
+      .imm-tags{list-style:none;padding:0;margin:8px 0 4px;display:flex;flex-wrap:wrap;gap:6px}
+      .imm-tags li{font-size:13px;background:var(--panel);border-radius:999px;padding:3px 10px 3px 6px;display:inline-flex;gap:6px;align-items:center}
+      .imm-tags li:not(:has(.ic)){padding-left:10px}.imm-tags .ic{width:18px;height:18px;font-size:10px}
+      .imm .row{margin:8px 0 0;gap:6px}
+      @media(max-width:480px){.imm{grid-template-columns:96px minmax(0,1fr);grid-template-areas:"b h" "x x";column-gap:12px;padding:10px}.imm-b{width:96px}}
+      </style>
+      <div class="row" style="justify-content:space-between;align-items:center;margin:0"><h3 style="margin:0">Your immortal games</h3><small id="im-n" class="small"></small></div>
+      <p class="small">Your best wins, ranked by how well you played them: accuracy, brilliant and great moves, a clean game, the strength of the opponent and comebacks. Tap a board to replay its key moment.</p>
+      <div class="seg" id="im-speed" role="group" aria-label="Speed" hidden></div>
+      <div class="im-grid" id="im-list"></div>
+      <div class="row"><button class="btn ghost" id="im-more" data-act="im-more" hidden>Show 10 more</button></div>
+      <details><summary class="small">How games are ranked</summary><p class="small">Only wins count. The score starts from your accuracy (and a little from your opponent's, since a strong fight counts for more), adds points for brilliant moves (up to three) and great moves (up to four), for a game with no mistakes, for beating a higher-rated player, for coming back from a lost position (20% or worse after the opening) and for finishing with mate, and takes points off for each blunder, mistake and miss. Wins under 10 moves need a brilliant move to count, and wins on time from a lost position don't count.</p></details>
+    </section>
+  </div>
+  <div data-gt="patterns" hidden>
+    <section class="panel" id="pt-box">
+      <style>
+      .pt-find{list-style:none;padding:0;margin:10px 0 4px;display:grid;gap:8px}
+      .pt-find li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;background:var(--soft);border-radius:10px;padding:9px 12px}
+      .pt-find li i{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font:800 15px/1 Archivo,sans-serif;font-style:normal;background:var(--panel);border:1px solid var(--line)}
+      .pt-find li.none{grid-template-columns:minmax(0,1fr)}
+      .ins.pt li{position:relative}.ins.pt .bar{position:relative;overflow:visible}.ins.pt .bar i{border-radius:4px}.ins.pt .bar em{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink);opacity:.55;border-radius:1px}
+      .ins.pt li.few{opacity:.55}.ins.pt li{grid-template-columns:minmax(96px,1.2fr) minmax(60px,1fr) 3em}
+      #pt-kpi b{font-size:clamp(22px,2.6vw,30px);white-space:nowrap}
+      .pt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:6px 30px}
+      .cc{position:relative}.cc-plot{position:relative;height:150px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
+      .cc-c{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;outline:none;cursor:default;border-radius:4px}
+      .cc-c i{display:block;width:100%;max-width:24px;background:var(--green);border-radius:4px 4px 0 0}
+      .cc-c.few i{background:color-mix(in srgb,var(--green) 40%,transparent)}.cc-c:hover i,.cc-c:focus-visible i{filter:brightness(1.15)}
+      .cc-c:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+      .cc-base{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--ink);opacity:.45;pointer-events:none}
+      .cc-x{display:flex;gap:2px;margin-top:4px}.cc-x span{flex:1;font-size:11.5px;color:var(--mute);text-align:left;white-space:nowrap;overflow:visible}
+      </style>
+      <h3>When and how you play best</h3>
+      <p class="small" id="pt-sum"></p>
+      <div class="seg" id="pt-speed" role="group" aria-label="Time control" hidden></div>
+      <p class="empty" id="pt-few" hidden>Patterns need at least 20 games at this time control.</p>
+      <div id="pt-body">
+        <div class="kpi" id="pt-kpi"></div>
+        <h4>What stands out</h4>
+        <ul class="pt-find" id="pt-find"></ul>
+        <div id="pt-hourbox"><h4>Score by the hour you start</h4><p class="small" id="pt-hnote"></p><div id="pt-hours"></div></div>
+        <div class="pt-grid" id="pt-grid"></div>
+        <p class="small">The black mark on each bar is your usual score; pale rows have fewer than 5 games.</p>
+        <div id="pt-ratingbox" hidden><h4 id="pt-rt"></h4><div id="pt-rating" class="lcw"></div><p class="small" id="pt-rn"></p></div>
+        <details><summary class="small">Show everything as tables</summary><div class="scroll" id="pt-tables"></div></details>
+      </div>
+    </section>
   </div>
   <div data-gt="mistakes" hidden>
     <div class="cols" style="margin-top:0">
@@ -725,10 +786,10 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261208e"></script>
-<script src="names.js?v=20261208e"></script>
-<script src="courses.js?v=20261208e"></script>
-<script src="review.js?v=20261208e"></script>
-<script src="app.js?v=20261208e"></script>
+<script src="engine.js?v=20261208g"></script>
+<script src="names.js?v=20261208g"></script>
+<script src="courses.js?v=20261208g"></script>
+<script src="review.js?v=20261208g"></script>
+<script src="app.js?v=20261208g"></script>
 </body>
 </html>

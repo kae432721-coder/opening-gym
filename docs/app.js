@@ -1118,7 +1118,7 @@
     const g = { id: R.id, when: old ? old.when : Date.now(), str: m.str, eng: m.eng || "", white: m.white, black: m.black, wr: m.wr || 0, br: m.br || 0, result: m.result || "*", date: m.date || "",
       time: m.time || "", speed: m.speed || "", opening: m.opening || "", link: m.link || "", me: m.me || null, tc: m.tc || "", clk: m.clk || null,
       sans: R.rp.moves.map((x) => x.san), acc: { w: R.rv.acc.w == null ? null : Math.round(R.rv.acc.w * 10) / 10, b: R.rv.acc.b == null ? null : Math.round(R.rv.acc.b * 10) / 10 },
-      counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), cv: CLS_V, vf: m.vf || (old && old.vf) || 0 };
+      counts: R.rv.counts, moments, hasEv: true, how: m.how || "", ph: phaseAcc(R), sw: swingOf(R.rv, m.me || null), cv: CLS_V, vf: m.vf || (old && old.vf) || 0 };
     IDB.set("ev:" + R.id, R.ev);
     REV.list = REV.list.filter((x) => x.id !== R.id); REV.list.unshift(g);
     saveReviews(); syncMistakes();
@@ -1179,7 +1179,8 @@
     }
     if (JOB !== job) return;
     JOB = null; if (!opts.limit && !opts.recheck) jobSave(null);
-    const msg = `Analysed ${job.total} game${job.total === 1 ? "" : "s"}: ${job.mine.brilliant + job.mine.great} great or brilliant moves and ${job.mine.blunder} blunders by you.`;
+    const gb = job.mine.brilliant + job.mine.great;
+    const msg = `Analysed ${pl(job.total, "game")}: ${gb} great or brilliant move${gb === 1 ? "" : "s"} and ${pl(job.mine.blunder, "blunder")} by you.`;
     jobUi(); toast(msg); notifyDone(msg); saveReviews(true);
     if (route === "games" || route === "today") render(); else if (route === "puzzles") renderPuzzles();
   }
@@ -1523,6 +1524,250 @@
     $("#rv-others").hidden = !others.length;
     $("#rv-list").innerHTML = others.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Game</th><th>Date</th><th>Result</th><th>Accuracy (W/B)</th><th>Blunders</th><th>Brilliant</th><th></th></tr></thead><tbody>${others.slice(0, 60).map((g) => `<tr><td><button class="lnk" data-act="rv-open" data-id="${esc(g.id)}">${esc(g.white)} vs ${esc(g.black)}</button></td><td>${esc(g.date || "-")}</td><td>${esc(g.result)}</td><td>${g.acc && g.acc.w != null ? g.acc.w.toFixed(0) : "-"} / ${g.acc && g.acc.b != null ? g.acc.b.toFixed(0) : "-"}</td><td>${g.me ? g.counts[g.me].blunder : g.counts.w.blunder + g.counts.b.blunder}</td><td>${g.me ? g.counts[g.me].brilliant : g.counts.w.brilliant + g.counts.b.brilliant}</td><td><button class="btn ghost sm danger" data-act="rv-del" data-id="${esc(g.id)}" aria-label="Delete review">Delete</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No reviewed games yet.</p>`;
   }
+  // how a game swung for you: your lowest winning chances (and at which move) and where it ended
+  function swingOf(rv, me) {
+    if (!me || !rv || !rv.recs.length) return null;
+    let lo = 101, lk = -1, end = 50;
+    rv.recs.forEach((r) => { const w = r.color === me ? r.wa : 100 - r.wa; if (w < lo) { lo = w; lk = r.k; } end = w; });
+    return { lo: Math.round(lo), lk, end: Math.round(end) };
+  }
+
+  /* ------------------------------------------------------------ patterns: when and how you play best */
+  const TZ = (() => { try { return (Intl.DateTimeFormat().resolvedOptions().timeZone || "").replace("Asia/Calcutta", "Asia/Kolkata"); } catch (e) { return ""; } })();
+  // a game's start as a local Date (games carry UTC date and time)
+  function whenOf(g) {
+    const d = /^(\d{4})[.\-/](\d{2})[.\-/](\d{2})/.exec(g.date || ""), t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(g.time || "");
+    if (!d || !t) return null;
+    const ms = Date.UTC(+d[1], +d[2] - 1, +d[3], +t[1], +t[2], +(t[3] || 0));
+    return isNaN(ms) ? null : new Date(ms);
+  }
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const hh = (h) => String(h % 24).padStart(2, "0") + ":00";
+  let PT = { speed: "all" };
+  function patternsOf(games) {
+    // chronological, with sessions: a game starting within 45 minutes of the previous one continues the session
+    const live = games.filter((g) => g.speed !== "daily" && g.speed !== "correspondence").map((g) => ({ g, t: whenOf(g) })).filter((x) => x.t).sort((a, b) => a.t - b.t);
+    const ctx = new Map();
+    let pos = 0, prev = null, runW = 0, runL = 0;
+    live.forEach((x) => {
+      const same = prev && x.t - prev.t <= 45 * 60000;
+      pos = same ? pos + 1 : 1;
+      if (!same) { runW = 0; runL = 0; }
+      ctx.set(x.g, { t: x.t, pos, last: same ? prev.g.res : null, runW, runL });
+      if (x.g.res === "W") { runW++; runL = 0; } else if (x.g.res === "L") { runL++; runW = 0; } else { runW = 0; runL = 0; }
+      prev = x;
+    });
+    const sel = games.filter((g) => PT.speed === "all" || g.speed === PT.speed);
+    const accOf = new Map();
+    REV.list.forEach((r) => { if (r.me && r.acc && r.acc[r.me] != null) accOf.set(r.id, r.acc[r.me]); });
+    const acc = (g) => accOf.get(gameId(metaFromImport(g)));
+    const all = perf(); sel.forEach((g) => addPerf(all, g));
+    const bucket = (labels, keyOf) => {
+      const rows = labels.map((label) => ({ label, p: perf(), acc: [] }));
+      sel.forEach((g) => { const i = keyOf(g); if (i == null || i < 0) return; addPerf(rows[i].p, g); const a = acc(g); if (a != null) rows[i].acc.push(a); });
+      return rows;
+    };
+    const C = (g) => ctx.get(g);
+    const hours = bucket(Array.from({ length: 24 }, (_, h) => `${hh(h)}–${hh(h + 1)}`), (g) => (C(g) ? C(g).t.getHours() : null));
+    const blocks = bucket(Array.from({ length: 8 }, (_, i) => `${hh(3 * i)}–${hh(3 * i + 3)}`), (g) => (C(g) ? Math.floor(C(g).t.getHours() / 3) : null));
+    const days = bucket(DAYS.slice(1).concat(DAYS[0]), (g) => (C(g) ? (C(g).t.getDay() + 6) % 7 : null));
+    const session = bucket(["1st game", "2nd game", "3rd game", "4th or 5th", "6th or later"], (g) => { const c = C(g); return c ? [0, 0, 1, 2, 3, 3][c.pos] ?? 4 : null; });
+    const after = bucket(["Session start", "After a win", "After a draw", "After a loss", "After 2+ wins", "After 2+ losses"], (g) => { const c = C(g); if (!c) return null; return c.last == null ? 0 : c.runL >= 2 ? 5 : c.runW >= 2 ? 4 : { W: 1, D: 2, L: 3 }[c.last]; });
+    const opp = bucket(["200+ lower", "100 to 200 lower", "Up to 100 lower", "Up to 100 higher", "100 to 200 higher", "200+ higher"], (g) => { if (!g.r || !g.or) return null; const d = g.or - g.r; return d <= -200 ? 0 : d <= -100 ? 1 : d < 0 ? 2 : d < 100 ? 3 : d < 200 ? 4 : 5; });
+    const length = bucket(["Under 20 moves", "20 to 29 moves", "30 to 39 moves", "40 to 59 moves", "60 moves or more"], (g) => { const m = Math.ceil((g.plies || g.sans.length) / 2); return m < 20 ? 0 : m < 30 ? 1 : m < 40 ? 2 : m < 60 ? 3 : 4; });
+    const color = bucket(["As White", "As Black"], (g) => (g.color === "w" ? 0 : 1));
+    const ends = { W: new Map(), L: new Map() };
+    sel.forEach((g) => { if (g.res === "D") return; const m = ends[g.res]; m.set(g.how, (m.get(g.how) || 0) + 1); });
+    const sessions = []; let cur = 0;
+    live.forEach((x) => { if (C(x.g).pos === 1 && cur) { sessions.push(cur); cur = 0; } cur++; }); if (cur) sessions.push(cur);
+    return { sel, all, hours, blocks, days, session, after, opp, length, color, ends, sessions, timed: sel.filter((g) => C(g)).length };
+  }
+  // the clearest differences from your usual score: at least 15 games, 6+ points, and about two standard errors
+  function findingsOf(P) {
+    const base = score(P.all), out = [];
+    const test = (rows, kind, useExp) => rows.forEach((r) => {
+      if (r.p.n < 15) return;
+      const d = useExp ? vsRating(r.p) - vsRating(P.all) : score(r.p) - base;
+      const z = Math.abs(d) / (100 * 0.45 / Math.sqrt(r.p.n));
+      if (Math.abs(d) >= 6 && z >= 2) out.push({ kind, r, d, z, s: score(r.p) });
+    });
+    test(P.blocks, "time"); test(P.days, "day"); test(P.session, "session"); test(P.after.slice(1), "after"); test(P.opp, "opp", true); test(P.length, "length");
+    out.sort((a, b) => b.z - a.z);
+    const seen = new Set(), pick = [];
+    for (const f of out) { const key = f.kind + (f.d > 0 ? "+" : "-"); if (seen.has(key)) continue; seen.add(key); pick.push(f); if (pick.length >= 6) break; }
+    const pts = (d) => `${Math.abs(d).toFixed(0)} point${Math.round(Math.abs(d)) === 1 ? "" : "s"} ${d > 0 ? "above" : "below"} your usual`;
+    return pick.map((f) => {
+      const n = pl(f.r.p.n, "game"), sc = `${f.s.toFixed(0)}%`;
+      switch (f.kind) {
+        case "time": return { up: f.d > 0, t: `Games you start between ${f.r.label.replace("–", " and ")}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /^0[0-5]/.test(f.r.label) ? " Late-night games cost you." : ""}` };
+        case "day": return { up: f.d > 0, t: `${f.r.label}s: you score ${sc}, ${pts(f.d)} (${n}).` };
+        case "session": return { up: f.d > 0, t: `${{ "1st game": "The first game of a session", "2nd game": "The second game of a session", "3rd game": "The third game of a session", "4th or 5th": "The 4th or 5th game of a session", "6th or later": "The 6th game of a session and later" }[f.r.label]}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /later|4th/.test(f.r.label) ? " Long sessions wear you down: stop after a few games." : f.d < 0 && /1st/.test(f.r.label) ? " You start cold: a few puzzles first may help." : ""}` };
+        case "after": return { up: f.d > 0, t: `${{ "After 2+ wins": "After two or more wins in a row", "After 2+ losses": "After two or more losses in a row" }[f.r.label] || f.r.label}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /loss/.test(f.r.label) ? " Take a short break after a loss." : ""}` };
+        case "opp": return { up: f.d > 0, t: `Against opponents rated ${f.r.label}: you score ${Math.abs(f.d).toFixed(0)} points per 100 games ${f.d > 0 ? "more" : "less"} than the ratings predict (${n}).` };
+        default: return { up: f.d > 0, t: `${f.r.label.replace(/^./, (c) => c.toUpperCase())}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /60/.test(f.r.label) ? " Endgame practice would pay off." : ""}` };
+      }
+    });
+  }
+  // one meter row per bucket: label, score bar, score; games, rating comparison and accuracy underneath
+  function meterRows(rows, base) {
+    return rows.filter((r) => r.p.n).map((r) => {
+      const sc = score(r.p), few = r.p.n < 5, a = r.acc.length >= 3 ? r.acc.reduce((x, y) => x + y, 0) / r.acc.length : null, vr = vsRating(r.p);
+      return `<li class="${few ? "few" : ""}"><span class="il">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${base.toFixed(1)}%" title="Your usual score"></em></span><b>${sc.toFixed(0)}%</b>
+        <small>${pl(r.p.n, "game")} · ${Math.round(100 * r.p.w / r.p.n)}% won${r.p.exp ? ` · ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${a != null ? ` · ${a.toFixed(0)}% accuracy` : ""}${few ? " · too few to tell" : ""}</small></li>`;
+    }).join("");
+  }
+  function colChart(el, rows, base) {
+    const max = 100;
+    el.innerHTML = `<div class="cc" role="img" aria-label="Score by the hour you start a game"><div class="cc-plot"><i class="cc-base" style="bottom:${base}%"></i>${rows.map((r, h) => {
+      const sc = r.p.n ? score(r.p) : 0;
+      return `<span class="cc-c${r.p.n && r.p.n < 5 ? " few" : ""}${r.p.n ? "" : " none"}" tabindex="0" data-h="${h}"><i style="height:${r.p.n ? Math.max(2, 100 * sc / max).toFixed(1) : 0}%"></i></span>`;
+    }).join("")}<div class="lc-tip" hidden></div></div><div class="cc-x">${rows.map((_, h) => `<span>${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>`).join("")}</div></div>`;
+    const tip = el.querySelector(".lc-tip"), plot = el.querySelector(".cc-plot");
+    const show = (c) => {
+      const r = rows[+c.dataset.h];
+      tip.textContent = "";
+      const b = document.createElement("b"); b.textContent = r.p.n ? `${score(r.p).toFixed(0)}% score` : "No games";
+      const s1 = document.createElement("span"); s1.textContent = r.label;
+      const s2 = document.createElement("span"); s2.textContent = r.p.n ? `${pl(r.p.n, "game")}${r.p.n < 5 ? ", too few to tell" : ""}` : "";
+      tip.append(b, s1, s2); tip.hidden = false;
+      const pr = plot.getBoundingClientRect(), cr = c.getBoundingClientRect();
+      tip.style.left = clamp(cr.left - pr.left + cr.width / 2 - tip.offsetWidth / 2, 0, Math.max(0, pr.width - tip.offsetWidth)) + "px"; tip.style.top = "-8px"; tip.style.transform = "translateY(-100%)";
+    };
+    el.querySelectorAll(".cc-c").forEach((c) => { c.addEventListener("pointerenter", () => show(c)); c.addEventListener("focus", () => show(c)); c.addEventListener("pointerleave", () => (tip.hidden = true)); c.addEventListener("blur", () => (tip.hidden = true)); });
+  }
+  function renderPatterns() {
+    const box = $("#pt-box"); if (!box || !lastAnalysis) return;
+    const games = lastAnalysis.an.games;
+    const speeds = [...new Set(games.map((g) => g.speed).filter(Boolean))].sort((a, b) => games.filter((g) => g.speed === b).length - games.filter((g) => g.speed === a).length);
+    if (PT.speed !== "all" && !speeds.includes(PT.speed)) PT.speed = "all";
+    const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+    $("#pt-speed").innerHTML = speeds.length > 1 ? ["all"].concat(speeds).map((sp) => `<button data-act="pt-speed" data-v="${esc(sp)}" aria-pressed="${PT.speed === sp}">${sp === "all" ? "All" : esc(cap(sp))}</button>`).join("") : "";
+    $("#pt-speed").hidden = speeds.length < 2;
+    const P = patternsOf(games), base = score(P.all);
+    $("#pt-sum").textContent = `${pl(P.sel.length, "game")}${PT.speed === "all" ? "" : " of " + cap(PT.speed)}. You score ${base.toFixed(0)}% overall (a win counts 1, a draw half). ${P.timed ? `Times are in your time zone${TZ ? " (" + TZ + ")" : ""} and count from the start of each game.` : "These games have no start times, so the time of day, sessions and streaks can't be shown."}`;
+    const tooFew = P.sel.length < 20;
+    $("#pt-body").hidden = tooFew; $("#pt-few").hidden = !tooFew;
+    if (tooFew) return;
+    // headline tiles
+    const best = (rows, min) => rows.filter((r) => r.p.n >= min).sort((a, b) => score(b.p) - score(a.p))[0];
+    const minN = Math.max(8, Math.round(P.sel.length * 0.03));
+    const bt = best(P.blocks, minN), bd = best(P.days, minN), aL = P.after[3], avgS = P.sessions.length ? P.sessions.reduce((a, b) => a + b, 0) / P.sessions.length : 0;
+    const peak = P.hours.reduce((m, r, h) => (r.p.n > P.hours[m].p.n ? h : m), 0);
+    $("#pt-kpi").innerHTML = [
+      bt ? `<div><b>${esc(bt.label)}</b><span>your best time to play: ${score(bt.p).toFixed(0)}% over ${pl(bt.p.n, "game")}</span></div>` : "",
+      bd ? `<div><b>${esc(bd.label)}</b><span>your best day: ${score(bd.p).toFixed(0)}% over ${pl(bd.p.n, "game")}</span></div>` : "",
+      aL && aL.p.n >= 5 ? `<div><b>${score(aL.p).toFixed(0)}%</b><span>your score right after a loss (usual ${base.toFixed(0)}%)</span></div>` : "",
+      P.timed ? `<div><b>${avgS.toFixed(1)}</b><span>games per session; you play most at ${hh(peak)}</span></div>` : ""].join("");
+    const F = findingsOf(P);
+    $("#pt-find").innerHTML = F.length ? F.map((f) => `<li class="${f.up ? "up" : "down"}"><i aria-hidden="true">${f.up ? "+" : "-"}</i><span>${esc(f.t)}</span></li>`).join("")
+      : `<li class="none"><span>No clear patterns: your score is about the same whatever the time, day or situation (a difference has to show up over 15+ games to count here).</span></li>`;
+    $("#pt-hourbox").hidden = !P.timed;
+    if (P.timed) { colChart($("#pt-hours"), P.hours, base); $("#pt-hnote").textContent = `Each column is one hour of the day; the line across is your usual score (${base.toFixed(0)}%). Pale columns have fewer than 5 games. Hover or tab through the columns for the numbers.`; }
+    const block = (title, note, rows) => { const h = meterRows(rows, base); return h ? `<div><h4>${esc(title)}</h4>${note ? `<p class="small">${esc(note)}</p>` : ""}<ul class="ins pt">${h}</ul></div>` : ""; };
+    const endRows = (m, total, verb) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><span class="il">${esc({ checkmate: "Checkmate", resignation: "Resignation", time: "On time", abandoned: "Abandoned", other: "Other" }[k] || cap(k))}</span><span class="bar"><i style="width:${(100 * v / total).toFixed(0)}%"></i></span><b>${(100 * v / total).toFixed(0)}%</b><small>${pl(v, "game")} ${verb}</small></li>`).join("");
+    const nW = [...P.ends.W.values()].reduce((a, b) => a + b, 0), nL = [...P.ends.L.values()].reduce((a, b) => a + b, 0);
+    $("#pt-grid").innerHTML = [
+      P.timed ? block("Day of the week", "", P.days) : "",
+      P.timed ? block("Time of day, in 3-hour blocks", "", P.blocks) : "",
+      P.timed ? block("Game in a session", "A session is games started within 45 minutes of each other.", P.session) : "",
+      P.timed ? block("After your last game", "Within the same session.", P.after) : "",
+      block("Opponent's rating compared with yours", "Score against the rating gap; vs rating shows how you did against what the ratings predicted.", P.opp),
+      block("Game length", "", P.length),
+      block("Colour", "", P.color),
+      nW ? `<div><h4>How your wins end</h4><ul class="ins pt">${endRows(P.ends.W, nW, "won")}</ul></div>` : "",
+      nL ? `<div><h4>How your losses end</h4><ul class="ins pt">${endRows(P.ends.L, nL, "lost")}</ul></div>` : ""].join("");
+    // rating over time for one speed
+    const rsp = PT.speed !== "all" ? PT.speed : speeds[0];
+    const rg = games.filter((g) => g.speed === rsp && g.r).map((g) => ({ g, t: whenOf(g) || null })).sort((a, b) => (a.t && b.t ? a.t - b.t : (a.g.date + a.g.time).localeCompare(b.g.date + b.g.time)));
+    $("#pt-ratingbox").hidden = rg.length < 5;
+    if (rg.length >= 5) {
+      $("#pt-rt").textContent = `Your ${cap(rsp || "")} rating over time`;
+      lineChart($("#pt-rating"), rg.map((x) => ({ y: x.g.r, label: x.g.date || "", note: `vs ${x.g.color === "w" ? x.g.black : x.g.white} (${x.g.or || "?"}): ${{ W: "won", L: "lost", D: "draw" }[x.g.res]}` })), { name: `${cap(rsp || "")} rating per game`, h: 170 });
+      const first = rg[0].g.r, last = rg[rg.length - 1].g.r, hi = Math.max(...rg.map((x) => x.g.r));
+      $("#pt-rn").textContent = `From ${first} to ${last} over ${pl(rg.length, "game")} (${last - first >= 0 ? "+" : ""}${last - first}); highest ${hi}.`;
+    }
+    // everything as tables
+    const tbl = (title, rows) => rows.some((r) => r.p.n) ? `<h4>${esc(title)}</h4><table><thead><tr><th>Group</th><th>Games</th><th>Won</th><th>Drawn</th><th>Lost</th><th>Score</th><th>vs rating</th><th>Accuracy</th></tr></thead><tbody>${rows.filter((r) => r.p.n).map((r) => `<tr><td>${esc(r.label)}</td><td>${r.p.n}</td><td>${r.p.w}</td><td>${r.p.d}</td><td>${r.p.l}</td><td>${score(r.p).toFixed(0)}%</td><td>${r.p.exp ? (vsRating(r.p) >= 0 ? "+" : "") + vsRating(r.p).toFixed(0) : "-"}</td><td>${r.acc.length ? (r.acc.reduce((a, b) => a + b, 0) / r.acc.length).toFixed(0) + "%" : "-"}</td></tr>`).join("")}</tbody></table>` : "";
+    $("#pt-tables").innerHTML = tbl("Hour of day", P.hours) + tbl("Day of the week", P.days) + tbl("Game in a session", P.session) + tbl("After your last game", P.after) + tbl("Opponent's rating", P.opp) + tbl("Game length", P.length) + tbl("Colour", P.color);
+  }
+
+  /* ------------------------------------------------------------ immortal games: your best wins */
+  const wonBy = (g) => (g.result === "1-0" && g.me === "w") || (g.result === "0-1" && g.me === "b");
+  function immortalOf(g) {
+    if (!g.me || !wonBy(g) || !g.acc || g.acc[g.me] == null || !g.counts || !g.counts[g.me]) return null;
+    const me = g.me, op = me === "w" ? "b" : "w", c = g.counts[me], n = (g.sans || []).length, sw = g.sw || null;
+    const bril = c.brilliant || 0, great = c.great || 0, bl = c.blunder || 0, mi = c.mistake || 0, ms = c.miss || 0;
+    if (n < 20 && !bril) return null;                                   // a quick win off an early blunder isn't a masterpiece
+    if (sw && sw.end < 30 && (g.how === "time" || g.how === "abandoned")) return null;   // won on the clock from a lost position
+    const myR = (me === "w" ? g.wr : g.br) || 0, opR = (me === "w" ? g.br : g.wr) || 0, acc = g.acc[me], oacc = g.acc[op];
+    const diff = myR && opR ? opR - myR : 0, back = sw && sw.lo <= 20 && sw.lk > 12 ? 2 : sw && sw.lo <= 35 && sw.lk > 12 ? 1 : 0;
+    let s = 0.6 * acc + 0.1 * (oacc == null ? 50 : oacc) + 7 * Math.min(bril, 3) + 3 * Math.min(great, 4)
+      - 5 * bl - 2.5 * mi - 2 * ms - 0.5 * (c.inaccuracy || 0) + clamp(diff / 25, -8, 12) + [0, 4, 8][back];
+    if (!bl && !mi && !ms) s += 4;
+    if (g.how === "checkmate") s += 3;
+    if (n < 40 && !bril) s -= 4;
+    const tags = [];
+    if (bril) tags.push({ cls: "brilliant", t: pl(bril, "brilliant move") });
+    if (great) tags.push({ cls: "great", t: pl(great, "great move") });
+    if (!bl && !mi && !ms) tags.push({ t: c.inaccuracy ? "No mistakes" : "Not a single inaccuracy" });
+    if (diff >= 50) tags.push({ t: `Beat a player ${diff} points higher` });
+    if (back) tags.push({ t: `Came back from ${sw.lo}% at move ${moveNo(sw.lk).replace(/\.+$/, "")}` });
+    if (g.how === "checkmate") tags.push({ t: "Finished with mate" });
+    if (bril && n <= 50) tags.push({ t: `Won in ${Math.ceil(n / 2)} moves` });
+    const mine = (g.moments || []).filter((mo) => mo.color === me && (mo.cls === "brilliant" || mo.cls === "great"));
+    const sig = mine.find((mo) => mo.cls === "brilliant") || mine[0] || null;
+    return { g, s, tags, sig, acc, oacc, diff, opR, n };
+  }
+  let IM = { speed: "all", show: 10 };
+  function immortals() {
+    return REV.list.map(immortalOf).filter(Boolean).sort((a, b) => b.s - a.s || (b.g.date || "").localeCompare(a.g.date || ""));
+  }
+  function imBoard(x) {
+    const b = new E.Board(); let last = null, badge = null;
+    const upto = x.sig ? x.sig.k + 1 : x.g.sans.length;
+    for (let i = 0; i < upto; i++) { const m = moveFromSan(b, x.g.sans[i]); if (!m) break; b.push(m); last = [m[0], m[1]]; }
+    if (x.sig && last) badge = { sq: last[1], cls: x.sig.cls };
+    return miniBoard(b, x.g.me, last, badge);
+  }
+  function renderImmortal() {
+    const box = $("#im-box"); if (!box) return;
+    const all = immortals(), mineN = REV.list.filter((g) => g.me).length;
+    const speeds = [...new Set(all.map((x) => x.g.speed).filter(Boolean))];
+    if (!speeds.includes(IM.speed)) IM.speed = "all";
+    const list = all.filter((x) => IM.speed === "all" || x.g.speed === IM.speed);
+    const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+    const how = { checkmate: "by mate", resignation: "by resignation", time: "on time", abandoned: "(opponent left)" };
+    $("#im-speed").innerHTML = speeds.length > 1 ? ["all"].concat(speeds).map((sp) => `<button data-act="im-speed" data-v="${esc(sp)}" aria-pressed="${IM.speed === sp}">${sp === "all" ? "All" : esc(cap(sp))}</button>`).join("") : "";
+    $("#im-speed").hidden = speeds.length < 2;
+    $("#im-list").innerHTML = list.length ? list.slice(0, IM.show).map((x, i) => {
+      const g = x.g, opp = g.me === "w" ? g.black : g.white, sig = x.sig;
+      return `<article class="imm"><button class="imm-b" data-act="rv-moment" data-id="${esc(g.id)}" data-k="${sig ? sig.k : g.sans.length - 1}" aria-label="Replay ${sig ? "the key moment" : "the final position"}">${imBoard(x)}</button>
+        <div class="imm-h"><h4><span class="imm-rank">#${i + 1}</span> vs ${esc(opp)}${x.opR ? ` <small>(${x.opR})</small>` : ""}</h4>
+        <small>Won ${how[g.how] || ""} as ${g.me === "w" ? "White" : "Black"}${g.speed ? " - " + esc(cap(g.speed)) : ""}${g.date ? " - " + esc(g.date) : ""}</small>
+        ${g.opening ? `<small>${esc(g.opening)}</small>` : ""}
+        <p class="imm-acc"><b>${x.acc.toFixed(1)}%</b> accuracy${x.oacc != null ? ` <small>opponent ${x.oacc.toFixed(1)}%</small>` : ""}</p></div>
+        <div class="imm-x">${x.tags.length ? `<ul class="imm-tags">${x.tags.map((t) => `<li>${t.cls ? icon(t.cls) : ""}${esc(t.t)}</li>`).join("")}</ul>` : ""}
+        ${sig ? `<p class="small">Key moment: <b>${esc(moveNo(sig.k) + " " + sig.san)}</b> (${esc(RVW.LABEL[sig.cls].toLowerCase())})</p>` : ""}
+        <div class="row"><button class="btn sm" data-act="rv-open" data-id="${esc(g.id)}">Review</button>${sig ? `<button class="btn ghost sm" data-act="rv-moment" data-id="${esc(g.id)}" data-k="${sig.k}">Key moment</button>` : ""}<button class="btn ghost sm" data-act="im-pgn" data-id="${esc(g.id)}">Copy PGN</button>${g.link ? `<a class="btn ghost sm" href="${esc(g.link)}" target="_blank" rel="noopener">Open on site</a>` : ""}</div></div></article>`;
+    }).join("") : `<p class="empty">${!mineN ? "Analyse your games and your best wins show up here." : all.length ? "No wins at this speed yet." : `None of your ${pl(mineN, "analysed game")} is a win that qualifies yet (wins of 10+ moves, or shorter ones with a brilliant move).`}</p>
+      ${!mineN ? `<div class="row"><button class="btn" data-act="all-go">Analyse all my games</button></div>` : ""}`;
+    $("#im-more").hidden = list.length <= IM.show;
+    $("#im-n").textContent = all.length ? `${pl(all.length, "win")} ranked from ${pl(mineN, "analysed game")}` : "";
+  }
+  function pgnOfReview(g) {
+    const h = [["Event", "Opening Gym export"], ["Date", (g.date || "????.??.??").replace(/-/g, ".")], ["White", g.white || "?"], ["Black", g.black || "?"], ["Result", g.result || "*"]];
+    if (g.wr) h.push(["WhiteElo", String(g.wr)]); if (g.br) h.push(["BlackElo", String(g.br)]);
+    if (g.opening) h.push(["Opening", g.opening]); if (g.link) h.push(["Link", g.link]);
+    return h.map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join("\n") + "\n\n" + E.numbered(g.sans) + " " + (g.result || "*") + "\n";
+  }
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); return; } catch (e) { /* fall back below */ }
+    const t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;left:-9999px;top:0";
+    document.body.appendChild(t); t.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    t.remove(); toast(ok ? `${what} copied` : `Couldn't copy the ${what} here`);
+  }
+
   function rvOpenStored(id, k) {
     const g = findReview(id); if (!g) return;
     openReview({ id: g.id, sans: g.sans, white: g.white, black: g.black, wr: g.wr, br: g.br, result: g.result, date: g.date, time: g.time, speed: g.speed, opening: g.opening, link: g.link, me: g.me, clk: g.clk, tc: g.tc, how: g.how }, k);
@@ -1571,7 +1816,7 @@
   }
   // Reviews keep the engine's numbers, so when the grading rules improve every saved game is graded again
   // (a few games at a time, so the page stays responsive). CLS_V goes up whenever classify() changes.
-  const CLS_V = 5;
+  const CLS_V = 6;
   let UPG = null;
   function upgradeReviews() {
     if (UPG) return UPG;
@@ -1593,7 +1838,7 @@
             const rv = RVW.classify(rp, g.ev, (epd) => bookSet().has(epd)), cache = [];
             g.counts = rv.counts;
             g.acc = { w: rv.acc.w == null ? null : Math.round(rv.acc.w * 10) / 10, b: rv.acc.b == null ? null : Math.round(rv.acc.b * 10) / 10 };
-            g.ph = phaseAcc({ rp, rv });
+            g.ph = phaseAcc({ rp, rv }); g.sw = swingOf(rv, g.me || null);
             g.moments = momentsFor(rp, g.ev, rv, g.me || null, (k) => cache[k] || (cache[k] = RVW.describe(rp, g.ev, rv, k, g.me || null)));
             g.moments.forEach((m) => { m.clk = g.clk ? g.clk[m.k] : null; });
             g.cv = CLS_V; delete g.ev;
@@ -3603,12 +3848,15 @@
     const r = lastAnalysis, has = !!r || REV.list.length > 0 || !!state.profile;
     $("#gm-an").hidden = !r;
     $("#gm-tabs").hidden = !has;
-    if (!r && (GT === "tree" || (GT === "games" && !REV.list.length))) GT = "overview";
-    $$("#gm-tabs button").forEach((b) => { b.setAttribute("aria-selected", b.dataset.t === GT); b.hidden = (b.dataset.t === "tree" && !r) || (b.dataset.t === "games" && !r && !REV.list.length);  });
+    const mineRev = REV.list.some((g) => g.me);
+    if (!r && (GT === "tree" || GT === "patterns" || (GT === "games" && !REV.list.length) || (GT === "best" && !mineRev))) GT = "overview";
+    $$("#gm-tabs button").forEach((b) => { b.setAttribute("aria-selected", b.dataset.t === GT); b.hidden = ((b.dataset.t === "tree" || b.dataset.t === "patterns") && !r) || (b.dataset.t === "games" && !r && !REV.list.length) || (b.dataset.t === "best" && !r && !mineRev);  });
     $$("#v-games [data-gt]").forEach((el) => (el.hidden = !has || el.dataset.gt !== GT));
     $("#gm-explore").hidden = !r; $("#gm-list").hidden = !r;
     if (r && GT === "tree") renderExplorer();
     if (r && GT === "games") renderGmList();
+    if (GT === "best") renderImmortal();
+    if (r && GT === "patterns") renderPatterns();
     renderRvHub();
     const out = $("#gm-out");
     if (state.profile && !r) {
@@ -3737,6 +3985,10 @@
     else if (a === "rv-coach") rvCoach();
     else if (a === "rv-open") rvOpenStored(el.dataset.id);
     else if (a === "rv-moment") rvOpenStored(el.dataset.id, +el.dataset.k);
+    else if (a === "pt-speed") { PT.speed = el.dataset.v; renderPatterns(); }
+    else if (a === "im-speed") { IM.speed = el.dataset.v; IM.show = 10; renderImmortal(); }
+    else if (a === "im-more") { IM.show += 10; renderImmortal(); }
+    else if (a === "im-pgn") { const g = findReview(el.dataset.id); if (g) copyText(pgnOfReview(g), "PGN"); }
     else if (a === "rv-open-imp") { const g = recentImported().find((x) => gameId(metaFromImport(x)) === el.dataset.id); if (g) openReview(metaFromImport(g)); }
     else if (a === "rv-scan") { const v = $("#rv-n").value; if (v === "all") analyseAll(); else scanGames(+v || 10); }
     else if (a === "all-go") { if (RV) RV = null; go("games"); analyseAll(); }
