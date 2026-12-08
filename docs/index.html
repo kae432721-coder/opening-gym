@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2d5c46">
 <title>Opening Gym</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%232d5c46%27/%3E%3Cpath d=%27M22 50h24v-5H22zm2-8h20c0-9-6-12-6-18 5 2 8 6 9 6l3-5c-4-6-10-11-18-11l-2 4-6 6-4 9 4 3 5-5c0 5-5 7-5 11z%27 fill=%27%23f3efe4%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,6 +17,19 @@
    LAYOUT: board left, scoresheet panel right; stacks board-first under 860px. */
 :root{--bar:#2d5c46;color-scheme:light dark;--bg:light-dark(#f6f5f0,#111513);--panel:light-dark(#ffffff,#1a201d);--ink:light-dark(#1b211e,#e7ece8);--mute:light-dark(#5d6762,#9aa59f);--line:light-dark(#dcdcd3,#2b332f);--green:light-dark(#2d5c46,#7cc19c);--accent:#e0552d;--ok:#2f9e64;--no:#d64040;--soft:light-dark(#eef1ea,#202824)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* colour themes: Forest is the original; the others also tint the neutrals slightly toward their hue (contrast checked: white text on buttons and the header, links, dark mode) */
+:root{--g1:#1f4434;--g2:#2d5c46;--g3:#3a6f55;--bar-g:linear-gradient(115deg,var(--g1),var(--g2) 55%,var(--g3))}
+:root[data-ui]:not([data-ui=forest]){--bar:var(--g2);--green:light-dark(var(--pl),var(--pd));--bg:light-dark(color-mix(in srgb,var(--pl) 4%,#f6f6f2),color-mix(in srgb,var(--pd) 5%,#111312));--panel:light-dark(#ffffff,color-mix(in srgb,var(--pd) 5%,#1a1c1b));--soft:light-dark(color-mix(in srgb,var(--pl) 8%,#f3f3ef),color-mix(in srgb,var(--pd) 9%,#1f2221));--line:light-dark(color-mix(in srgb,var(--pl) 12%,#dcdcd6),color-mix(in srgb,var(--pd) 12%,#2c2f2e))}
+:root[data-ui=ocean]{--pl:#1d5b8c;--pd:#82bdf0;--g1:#123a5e;--g2:#1d5b8c;--g3:#1c6f8a;--accent:#d06a00}
+:root[data-ui=teal]{--pl:#0f6a65;--pd:#6fd3c7;--g1:#0a4547;--g2:#0f6a65;--g3:#16776c;--accent:#e2583e}
+:root[data-ui=royal]{--pl:#4a3fa3;--pd:#aca2f5;--g1:#271f69;--g2:#4a3fa3;--g3:#6a43ad;--accent:#c27100}
+:root[data-ui=aurora]{--pl:#3f37c9;--pd:#a5b4fc;--g1:#0d5c5f;--g2:#3730a3;--g3:#86198f;--accent:#d0650a}
+:root[data-ui=berry]{--pl:#8a2c5f;--pd:#f095c4;--g1:#561a3e;--g2:#8a2c5f;--g3:#a3355f;--accent:#1a8a7f}
+:root[data-ui=sunset]{--pl:#a83c26;--pd:#f39a7c;--g1:#6e2040;--g2:#a83c26;--g3:#a8491c;--accent:#2f6db5}
+:root[data-ui=walnut]{--pl:#77492a;--pd:#e3b682;--g1:#45291a;--g2:#6f4428;--g3:#8a5a33;--accent:#2f8a66}
+:root[data-ui=graphite]{--pl:#37474f;--pd:#b0bec5;--g1:#1b2328;--g2:#37474f;--g3:#4d5c65;--accent:#e0552d}
+.top{background:var(--bar-g)}
+#s-ui{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;margin:8px 0 4px}#s-ui button{font:inherit;font-size:14px;font-weight:650;display:flex;flex-direction:column;gap:6px;align-items:stretch;padding:6px 6px 8px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-align:left}#s-ui button i{display:block;height:34px;border-radius:8px;position:relative}#s-ui button i::after{content:"";position:absolute;right:6px;bottom:6px;width:10px;height:10px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 2px rgba(255,255,255,.85)}#s-ui button[aria-pressed=true]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}#s-ui button[aria-pressed=true] span::after{content:"  \2713";color:var(--green)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,h4{line-height:1.1;margin:0 0 .4em;text-wrap:balance}h2{font-size:clamp(28px,4vw,40px);font-weight:800}h3{font-size:20px;font-weight:700}h4{font-size:16px;margin-top:1em}
@@ -26,6 +40,7 @@ a{color:var(--green)}p{margin:.35em 0}.small{font-size:14px;color:var(--mute)}.b
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body data-board="green">
+<script>try{const L=JSON.parse(localStorage.getItem("og-look")||"{}");if(L.ui)document.documentElement.dataset.ui=L.ui;if(L.mode==="light"||L.mode==="dark")document.documentElement.dataset.theme=L.mode;}catch(e){}</script>
 
 <style>
 .top{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px max(4vw,14px);background:var(--bar);color:#fff}
@@ -355,7 +370,7 @@ progress{width:100%;height:10px}
       .imm{display:grid;grid-template-columns:136px minmax(0,1fr);grid-template-areas:"b h" "b x";column-gap:14px;background:var(--soft);border-radius:12px;padding:12px;align-items:start;align-content:start}
       .imm-b{grid-area:b;border:0;padding:0;background:none;cursor:pointer;display:block;width:136px;border-radius:6px}.imm-h{grid-area:h}.imm-x{grid-area:x}
       .imm h4{margin:0 0 2px;font-size:17px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.imm h4 small{font-weight:400}
-      .imm-rank{font-weight:800;color:var(--accent)}
+      .imm-rank{font-weight:800;color:var(--green)}
       .imm small{color:var(--mute);font-size:13px;display:block}.imm h4 small,.imm-acc small{display:inline}
       .imm-acc{margin:6px 0 0}
       .imm-tags{list-style:none;padding:0;margin:8px 0 4px;display:flex;flex-wrap:wrap;gap:6px}
@@ -375,35 +390,40 @@ progress{width:100%;height:10px}
   <div data-gt="patterns" hidden>
     <section class="panel" id="pt-box">
       <style>
-      .pt-find{list-style:none;padding:0;margin:10px 0 4px;display:grid;gap:8px}
-      .pt-find li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;background:var(--soft);border-radius:10px;padding:9px 12px}
-      .pt-find li i{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font:800 15px/1 Archivo,sans-serif;font-style:normal;background:var(--panel);border:1px solid var(--line)}
-      .pt-find li.none{grid-template-columns:minmax(0,1fr)}
-      .ins.pt li{position:relative}.ins.pt .bar{position:relative;overflow:visible}.ins.pt .bar i{border-radius:4px}.ins.pt .bar em{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink);opacity:.55;border-radius:1px}
-      .ins.pt li.few{opacity:.55}.ins.pt li{grid-template-columns:minmax(96px,1.2fr) minmax(60px,1fr) 3em}
-      #pt-kpi b{font-size:clamp(22px,2.6vw,30px);white-space:nowrap}
-      .pt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:6px 30px}
+      .pt-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 16px;flex-wrap:wrap}.pt-head h3{margin:0}.pt-head select{min-height:38px}
+      #pt-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(46%,150px),1fr));gap:10px;margin:14px 0 6px}
+      #pt-kpi div{background:var(--soft);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+      #pt-kpi span{font-size:13px;color:var(--mute);font-weight:600}#pt-kpi b{font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pt-kpi small{font-size:13px;color:var(--mute)}
+      .pt-find{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
+      .pt-find li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:baseline;font-size:15px;line-height:1.45}
+      .pt-find li i{font-style:normal;font-size:12px}.pt-find li.up i{color:var(--ok)}.pt-find li.down i{color:var(--no)}.pt-find li.none{grid-template-columns:minmax(0,1fr);color:var(--mute)}
+      #pt-views{margin:18px 0 12px}
+      .ptr{list-style:none;padding:0;margin:0}
+      .ptr li{display:grid;grid-template-columns:minmax(96px,9.5em) minmax(60px,1fr) 3em 2.6em;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+      .ptr .l{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ptr b{text-align:right;font-variant-numeric:tabular-nums}.ptr small{text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+      .ptr .bar{position:relative;overflow:visible}.ptr .bar i{border-radius:4px}.ptr .bar em{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--ink);opacity:.5;border-radius:1px}
+      .ptr li.few{opacity:.5}
+      #pt-cap{margin:10px 0 0}
       .cc{position:relative}.cc-plot{position:relative;height:150px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
-      .cc-c{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;outline:none;cursor:default;border-radius:4px}
+      .cc-c{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;outline:none;border-radius:4px}
       .cc-c i{display:block;width:100%;max-width:24px;background:var(--green);border-radius:4px 4px 0 0}
-      .cc-c.few i{background:color-mix(in srgb,var(--green) 40%,transparent)}.cc-c:hover i,.cc-c:focus-visible i{filter:brightness(1.15)}
+      .cc-c.few i{background:color-mix(in srgb,var(--green) 38%,transparent)}.cc-c:hover i,.cc-c:focus-visible i{filter:brightness(1.15)}
       .cc-c:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       .cc-base{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--ink);opacity:.45;pointer-events:none}
-      .cc-x{display:flex;gap:2px;margin-top:4px}.cc-x span{flex:1;font-size:11.5px;color:var(--mute);text-align:left;white-space:nowrap;overflow:visible}
+      .cc-x{display:flex;gap:2px;margin-top:4px}.cc-x span{flex:1;font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:visible}
+      @media(max-width:480px){.ptr li{grid-template-columns:minmax(84px,7.5em) minmax(50px,1fr) 2.7em 2.2em;gap:8px;font-size:14px}
+        #pt-views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}#pt-views button{flex:none;min-height:36px;padding:5px 12px}}
       </style>
-      <h3>When and how you play best</h3>
+      <div class="pt-head"><h3>When you play best</h3><select id="pt-speed" aria-label="Time control" hidden></select></div>
       <p class="small" id="pt-sum"></p>
-      <div class="seg" id="pt-speed" role="group" aria-label="Time control" hidden></div>
       <p class="empty" id="pt-few" hidden>Patterns need at least 20 games at this time control.</p>
       <div id="pt-body">
-        <div class="kpi" id="pt-kpi"></div>
-        <h4>What stands out</h4>
+        <div id="pt-kpi"></div>
         <ul class="pt-find" id="pt-find"></ul>
-        <div id="pt-hourbox"><h4>Score by the hour you start</h4><p class="small" id="pt-hnote"></p><div id="pt-hours"></div></div>
-        <div class="pt-grid" id="pt-grid"></div>
-        <p class="small">The black mark on each bar is your usual score; pale rows have fewer than 5 games.</p>
-        <div id="pt-ratingbox" hidden><h4 id="pt-rt"></h4><div id="pt-rating" class="lcw"></div><p class="small" id="pt-rn"></p></div>
-        <details><summary class="small">Show everything as tables</summary><div class="scroll" id="pt-tables"></div></details>
+        <div class="seg" id="pt-views" role="group" aria-label="Look at your score by"></div>
+        <div id="pt-chart" class="lcw"></div>
+        <p class="small" id="pt-cap"></p>
+        <details><summary class="small">All the numbers as tables</summary><div class="scroll" id="pt-tables"></div></details>
       </div>
     </section>
   </div>
@@ -726,6 +746,11 @@ select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radiu
       <label class="num">New moves per day<input type="number" id="s-new" min="0" max="50"></label>
       <label class="chk"><input type="checkbox" id="s-auto"> Go to the next move automatically after a correct answer</label>
     </div>
+    <div class="panel"><h3>Look</h3>
+      <p class="small">Colour theme for the header, buttons and charts. The dot is the highlight colour.</p>
+      <div id="s-ui" role="group" aria-label="Colour theme"><button data-act="ui" data-t="forest" aria-pressed="false" title="Forest"><i style="background:linear-gradient(115deg,#1f4434,#2d5c46 55%,#3a6f55);--ac:#e0552d"></i><span>Forest</span></button><button data-act="ui" data-t="ocean" aria-pressed="false" title="Ocean"><i style="background:linear-gradient(115deg,#123a5e,#1d5b8c 55%,#1c6f8a);--ac:#d06a00"></i><span>Ocean</span></button><button data-act="ui" data-t="teal" aria-pressed="false" title="Lagoon"><i style="background:linear-gradient(115deg,#0a4547,#0f6a65 55%,#16776c);--ac:#e2583e"></i><span>Lagoon</span></button><button data-act="ui" data-t="royal" aria-pressed="false" title="Royal"><i style="background:linear-gradient(115deg,#271f69,#4a3fa3 55%,#6a43ad);--ac:#c27100"></i><span>Royal</span></button><button data-act="ui" data-t="aurora" aria-pressed="false" title="Aurora"><i style="background:linear-gradient(115deg,#0d5c5f,#3730a3 55%,#86198f);--ac:#d0650a"></i><span>Aurora</span></button><button data-act="ui" data-t="berry" aria-pressed="false" title="Berry"><i style="background:linear-gradient(115deg,#561a3e,#8a2c5f 55%,#a3355f);--ac:#1a8a7f"></i><span>Berry</span></button><button data-act="ui" data-t="sunset" aria-pressed="false" title="Sunset"><i style="background:linear-gradient(115deg,#6e2040,#a83c26 55%,#a8491c);--ac:#2f6db5"></i><span>Sunset</span></button><button data-act="ui" data-t="walnut" aria-pressed="false" title="Walnut"><i style="background:linear-gradient(115deg,#45291a,#6f4428 55%,#8a5a33);--ac:#2f8a66"></i><span>Walnut</span></button><button data-act="ui" data-t="graphite" aria-pressed="false" title="Graphite"><i style="background:linear-gradient(115deg,#1b2328,#37474f 55%,#4d5c65);--ac:#e0552d"></i><span>Graphite</span></button></div>
+      <div class="seg" id="s-mode" role="group" aria-label="Light or dark"><button data-act="mode" data-m="auto">Match my device</button><button data-act="mode" data-m="light">Light</button><button data-act="mode" data-m="dark">Dark</button></div>
+    </div>
     <div class="panel"><h3>Board</h3>
       <label class="chk"><input type="checkbox" id="s-coords"> Show coordinates</label>
       <label class="chk"><input type="checkbox" id="s-sound"> Move sounds</label>
@@ -786,10 +811,10 @@ footer.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 40px;color:va
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261208g"></script>
-<script src="names.js?v=20261208g"></script>
-<script src="courses.js?v=20261208g"></script>
-<script src="review.js?v=20261208g"></script>
-<script src="app.js?v=20261208g"></script>
+<script src="engine.js?v=20261208h"></script>
+<script src="names.js?v=20261208h"></script>
+<script src="courses.js?v=20261208h"></script>
+<script src="review.js?v=20261208h"></script>
+<script src="app.js?v=20261208h"></script>
 </body>
 </html>

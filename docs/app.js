@@ -143,7 +143,7 @@
   /* ------------------------------------------------------------ state + storage */
   const LS_KEY = "opening-gym-v1";
   const DEFAULT = () => ({ v: 1, cards: {}, days: {}, enabled: {}, custom: [], quiz: {}, profile: null,
-    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
+    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", ui: "forest", mode: "auto", reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
     puz: { r: null, n: 0, hist: [], it: {}, th: {}, fame: {}, vf: {}, x: {} }, updated: 0 });
   let state = DEFAULT();
   let store = { mode: "local", db: null, ref: null, saving: false, again: false, timer: null };
@@ -1543,7 +1543,7 @@
   }
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const hh = (h) => String(h % 24).padStart(2, "0") + ":00";
-  let PT = { speed: "all" };
+  let PT = { speed: "all", view: "hour" };
   function patternsOf(games) {
     // chronological, with sessions: a game starting within 45 minutes of the previous one continues the session
     const live = games.filter((g) => g.speed !== "daily" && g.speed !== "correspondence").map((g) => ({ g, t: whenOf(g) })).filter((x) => x.t).sort((a, b) => a.t - b.t);
@@ -1608,25 +1608,25 @@
       }
     });
   }
-  // one meter row per bucket: label, score bar, score; games, rating comparison and accuracy underneath
-  function meterRows(rows, base) {
-    return rows.filter((r) => r.p.n).map((r) => {
-      const sc = score(r.p), few = r.p.n < 5, a = r.acc.length >= 3 ? r.acc.reduce((x, y) => x + y, 0) / r.acc.length : null, vr = vsRating(r.p);
-      return `<li class="${few ? "few" : ""}"><span class="il">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${base.toFixed(1)}%" title="Your usual score"></em></span><b>${sc.toFixed(0)}%</b>
-        <small>${pl(r.p.n, "game")} · ${Math.round(100 * r.p.w / r.p.n)}% won${r.p.exp ? ` · ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${a != null ? ` · ${a.toFixed(0)}% accuracy` : ""}${few ? " · too few to tell" : ""}</small></li>`;
-    }).join("");
+  // one compact row per group: name, score bar (the tick is your usual score, or what the ratings predicted), score, games
+  function ptRows(rows, base, byRating) {
+    const avg = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
+    return `<ul class="ptr">${rows.filter((r) => r.p.n).map((r) => {
+      const sc = score(r.p), few = r.p.n < 5, mark = byRating && r.p.exp ? 100 * r.p.exp / r.p.n : base, vr = vsRating(r.p);
+      const tip = `Won ${r.p.w}, drew ${r.p.d}, lost ${r.p.l}${r.p.exp ? `; ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${r.acc.length >= 3 ? `; ${avg(r.acc).toFixed(0)}% accuracy` : ""}`;
+      return `<li class="${few ? "few" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><small>${r.p.n}</small></li>`;
+    }).join("")}</ul>`;
   }
   function colChart(el, rows, base) {
-    const max = 100;
     el.innerHTML = `<div class="cc" role="img" aria-label="Score by the hour you start a game"><div class="cc-plot"><i class="cc-base" style="bottom:${base}%"></i>${rows.map((r, h) => {
       const sc = r.p.n ? score(r.p) : 0;
-      return `<span class="cc-c${r.p.n && r.p.n < 5 ? " few" : ""}${r.p.n ? "" : " none"}" tabindex="0" data-h="${h}"><i style="height:${r.p.n ? Math.max(2, 100 * sc / max).toFixed(1) : 0}%"></i></span>`;
+      return `<span class="cc-c${r.p.n && r.p.n < 5 ? " few" : ""}" tabindex="0" data-h="${h}"><i style="height:${r.p.n ? Math.max(2, sc).toFixed(1) : 0}%"></i></span>`;
     }).join("")}<div class="lc-tip" hidden></div></div><div class="cc-x">${rows.map((_, h) => `<span>${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>`).join("")}</div></div>`;
     const tip = el.querySelector(".lc-tip"), plot = el.querySelector(".cc-plot");
     const show = (c) => {
       const r = rows[+c.dataset.h];
       tip.textContent = "";
-      const b = document.createElement("b"); b.textContent = r.p.n ? `${score(r.p).toFixed(0)}% score` : "No games";
+      const b = document.createElement("b"); b.textContent = r.p.n ? `${score(r.p).toFixed(0)}%` : "No games";
       const s1 = document.createElement("span"); s1.textContent = r.label;
       const s2 = document.createElement("span"); s2.textContent = r.p.n ? `${pl(r.p.n, "game")}${r.p.n < 5 ? ", too few to tell" : ""}` : "";
       tip.append(b, s1, s2); tip.hidden = false;
@@ -1635,60 +1635,66 @@
     };
     el.querySelectorAll(".cc-c").forEach((c) => { c.addEventListener("pointerenter", () => show(c)); c.addEventListener("focus", () => show(c)); c.addEventListener("pointerleave", () => (tip.hidden = true)); c.addEventListener("blur", () => (tip.hidden = true)); });
   }
+  const PT_VIEWS = [["hour", "Hour"], ["day", "Day"], ["session", "Session"], ["after", "After a game"], ["opp", "Opponent"], ["length", "Length"], ["rating", "Rating"]];
   function renderPatterns() {
     const box = $("#pt-box"); if (!box || !lastAnalysis) return;
     const games = lastAnalysis.an.games;
     const speeds = [...new Set(games.map((g) => g.speed).filter(Boolean))].sort((a, b) => games.filter((g) => g.speed === b).length - games.filter((g) => g.speed === a).length);
     if (PT.speed !== "all" && !speeds.includes(PT.speed)) PT.speed = "all";
     const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
-    $("#pt-speed").innerHTML = speeds.length > 1 ? ["all"].concat(speeds).map((sp) => `<button data-act="pt-speed" data-v="${esc(sp)}" aria-pressed="${PT.speed === sp}">${sp === "all" ? "All" : esc(cap(sp))}</button>`).join("") : "";
+    $("#pt-speed").innerHTML = speeds.length > 1 ? ["all"].concat(speeds).map((sp) => `<option value="${esc(sp)}"${PT.speed === sp ? " selected" : ""}>${sp === "all" ? "All time controls" : esc(cap(sp))}</option>`).join("") : "";
     $("#pt-speed").hidden = speeds.length < 2;
     const P = patternsOf(games), base = score(P.all);
-    $("#pt-sum").textContent = `${pl(P.sel.length, "game")}${PT.speed === "all" ? "" : " of " + cap(PT.speed)}. You score ${base.toFixed(0)}% overall (a win counts 1, a draw half). ${P.timed ? `Times are in your time zone${TZ ? " (" + TZ + ")" : ""} and count from the start of each game.` : "These games have no start times, so the time of day, sessions and streaks can't be shown."}`;
+    $("#pt-sum").textContent = `${pl(P.sel.length, "game")}, you score ${base.toFixed(0)}% (a win counts 1, a draw half).${P.timed ? ` Times are in your time zone${TZ ? ", " + TZ : ""}.` : " These games have no start times, so time of day and sessions can't be shown."}`;
     const tooFew = P.sel.length < 20;
     $("#pt-body").hidden = tooFew; $("#pt-few").hidden = !tooFew;
     if (tooFew) return;
     // headline tiles
-    const best = (rows, min) => rows.filter((r) => r.p.n >= min).sort((a, b) => score(b.p) - score(a.p))[0];
     const minN = Math.max(8, Math.round(P.sel.length * 0.03));
-    const bt = best(P.blocks, minN), bd = best(P.days, minN), aL = P.after[3], avgS = P.sessions.length ? P.sessions.reduce((a, b) => a + b, 0) / P.sessions.length : 0;
-    const peak = P.hours.reduce((m, r, h) => (r.p.n > P.hours[m].p.n ? h : m), 0);
+    const best = (rows) => rows.filter((r) => r.p.n >= minN).sort((a, b) => score(b.p) - score(a.p))[0];
+    const bt = best(P.blocks), bd = best(P.days), aL = P.after[3], avgS = P.sessions.length ? P.sessions.reduce((a, b) => a + b, 0) / P.sessions.length : 0;
     $("#pt-kpi").innerHTML = [
-      bt ? `<div><b>${esc(bt.label)}</b><span>your best time to play: ${score(bt.p).toFixed(0)}% over ${pl(bt.p.n, "game")}</span></div>` : "",
-      bd ? `<div><b>${esc(bd.label)}</b><span>your best day: ${score(bd.p).toFixed(0)}% over ${pl(bd.p.n, "game")}</span></div>` : "",
-      aL && aL.p.n >= 5 ? `<div><b>${score(aL.p).toFixed(0)}%</b><span>your score right after a loss (usual ${base.toFixed(0)}%)</span></div>` : "",
-      P.timed ? `<div><b>${avgS.toFixed(1)}</b><span>games per session; you play most at ${hh(peak)}</span></div>` : ""].join("");
-    const F = findingsOf(P);
-    $("#pt-find").innerHTML = F.length ? F.map((f) => `<li class="${f.up ? "up" : "down"}"><i aria-hidden="true">${f.up ? "+" : "-"}</i><span>${esc(f.t)}</span></li>`).join("")
-      : `<li class="none"><span>No clear patterns: your score is about the same whatever the time, day or situation (a difference has to show up over 15+ games to count here).</span></li>`;
-    $("#pt-hourbox").hidden = !P.timed;
-    if (P.timed) { colChart($("#pt-hours"), P.hours, base); $("#pt-hnote").textContent = `Each column is one hour of the day; the line across is your usual score (${base.toFixed(0)}%). Pale columns have fewer than 5 games. Hover or tab through the columns for the numbers.`; }
-    const block = (title, note, rows) => { const h = meterRows(rows, base); return h ? `<div><h4>${esc(title)}</h4>${note ? `<p class="small">${esc(note)}</p>` : ""}<ul class="ins pt">${h}</ul></div>` : ""; };
-    const endRows = (m, total, verb) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><span class="il">${esc({ checkmate: "Checkmate", resignation: "Resignation", time: "On time", abandoned: "Abandoned", other: "Other" }[k] || cap(k))}</span><span class="bar"><i style="width:${(100 * v / total).toFixed(0)}%"></i></span><b>${(100 * v / total).toFixed(0)}%</b><small>${pl(v, "game")} ${verb}</small></li>`).join("");
-    const nW = [...P.ends.W.values()].reduce((a, b) => a + b, 0), nL = [...P.ends.L.values()].reduce((a, b) => a + b, 0);
-    $("#pt-grid").innerHTML = [
-      P.timed ? block("Day of the week", "", P.days) : "",
-      P.timed ? block("Time of day, in 3-hour blocks", "", P.blocks) : "",
-      P.timed ? block("Game in a session", "A session is games started within 45 minutes of each other.", P.session) : "",
-      P.timed ? block("After your last game", "Within the same session.", P.after) : "",
-      block("Opponent's rating compared with yours", "Score against the rating gap; vs rating shows how you did against what the ratings predicted.", P.opp),
-      block("Game length", "", P.length),
-      block("Colour", "", P.color),
-      nW ? `<div><h4>How your wins end</h4><ul class="ins pt">${endRows(P.ends.W, nW, "won")}</ul></div>` : "",
-      nL ? `<div><h4>How your losses end</h4><ul class="ins pt">${endRows(P.ends.L, nL, "lost")}</ul></div>` : ""].join("");
-    // rating over time for one speed
-    const rsp = PT.speed !== "all" ? PT.speed : speeds[0];
-    const rg = games.filter((g) => g.speed === rsp && g.r).map((g) => ({ g, t: whenOf(g) || null })).sort((a, b) => (a.t && b.t ? a.t - b.t : (a.g.date + a.g.time).localeCompare(b.g.date + b.g.time)));
-    $("#pt-ratingbox").hidden = rg.length < 5;
-    if (rg.length >= 5) {
-      $("#pt-rt").textContent = `Your ${cap(rsp || "")} rating over time`;
-      lineChart($("#pt-rating"), rg.map((x) => ({ y: x.g.r, label: x.g.date || "", note: `vs ${x.g.color === "w" ? x.g.black : x.g.white} (${x.g.or || "?"}): ${{ W: "won", L: "lost", D: "draw" }[x.g.res]}` })), { name: `${cap(rsp || "")} rating per game`, h: 170 });
-      const first = rg[0].g.r, last = rg[rg.length - 1].g.r, hi = Math.max(...rg.map((x) => x.g.r));
-      $("#pt-rn").textContent = `From ${first} to ${last} over ${pl(rg.length, "game")} (${last - first >= 0 ? "+" : ""}${last - first}); highest ${hi}.`;
+      bt ? `<div><span>Best time</span><b>${esc(bt.label)}</b><small>${score(bt.p).toFixed(0)}% in ${pl(bt.p.n, "game")}</small></div>` : "",
+      bd ? `<div><span>Best day</span><b>${esc(bd.label)}</b><small>${score(bd.p).toFixed(0)}% in ${pl(bd.p.n, "game")}</small></div>` : "",
+      aL && aL.p.n >= 5 ? `<div><span>After a loss</span><b>${score(aL.p).toFixed(0)}%</b><small>usually ${base.toFixed(0)}%</small></div>` : "",
+      P.timed ? `<div><span>Per session</span><b>${avgS.toFixed(1)} games</b><small>${pl(P.sessions.length, "session")}</small></div>` : ""].join("");
+    const F = findingsOf(P).slice(0, 4);
+    $("#pt-find").innerHTML = F.length ? F.map((f) => `<li class="${f.up ? "up" : "down"}"><i aria-hidden="true">${f.up ? "▲" : "▼"}</i><span>${esc(f.t)}</span></li>`).join("")
+      : `<li class="none"><span>No clear patterns: you score about the same whatever the time, day or situation.</span></li>`;
+    // one view at a time
+    const views = PT_VIEWS.filter(([k]) => P.timed || !["hour", "day", "session", "after"].includes(k));
+    if (!views.some(([k]) => k === PT.view)) PT.view = views[0][0];
+    $("#pt-views").innerHTML = views.map(([k, t]) => `<button data-act="pt-view" data-v="${k}" aria-pressed="${PT.view === k}">${t}</button>`).join("");
+    const el = $("#pt-chart"), cap2 = $("#pt-cap");
+    const extremes = (rows, val, fmt) => {
+      const ok = rows.filter((r) => r.p.n >= minN); if (ok.length < 2) return "";
+      const sorted = ok.slice().sort((a, b) => val(b) - val(a)), hi = sorted[0], lo = sorted[sorted.length - 1];
+      return `Best: <b>${esc(hi.label)}</b> (${fmt(hi)}). Worst: <b>${esc(lo.label)}</b> (${fmt(lo)}).`;
+    };
+    const pct = (r) => `${score(r.p).toFixed(0)}%, ${pl(r.p.n, "game")}`;
+    const note = { day: "", session: "A session is games started within 45 minutes of each other.", after: "Your previous game in the same session.", length: "", opp: "Rating gap: your opponent's rating minus yours. The tick on each bar is what the ratings predicted." }[PT.view] || "";
+    if (PT.view === "hour") {
+      colChart(el, P.hours, base);
+      cap2.innerHTML = `Each column is the hour you start a game; the line is your usual score. Pale columns have under 5 games. ${extremes(P.blocks, (r) => score(r.p), pct).replace("Best:", "Best 3 hours:").replace("Worst:", "Worst 3 hours:")}`;
+    } else if (PT.view === "rating") {
+      const rsp = PT.speed !== "all" ? PT.speed : speeds[0];
+      const rg = games.filter((g) => g.speed === rsp && g.r).map((g) => ({ g, t: whenOf(g) })).sort((a, b) => (a.t && b.t ? a.t - b.t : (a.g.date + a.g.time).localeCompare(b.g.date + b.g.time)));
+      if (rg.length < 5) { el.innerHTML = `<p class="empty">Not enough rated games to draw a rating line.</p>`; cap2.textContent = ""; }
+      else {
+        lineChart(el, rg.map((x) => ({ y: x.g.r, label: x.g.date || "", note: `vs ${x.g.color === "w" ? x.g.black : x.g.white} (${x.g.or || "?"}): ${{ W: "won", L: "lost", D: "draw" }[x.g.res]}` })), { name: `${cap(rsp || "")} rating per game`, h: 180 });
+        const first = rg[0].g.r, last = rg[rg.length - 1].g.r, hi = Math.max(...rg.map((x) => x.g.r));
+        cap2.textContent = `${cap(rsp || "")} rating: ${first} to ${last} over ${pl(rg.length, "game")} (${last - first >= 0 ? "+" : "−"}${Math.abs(last - first)}), highest ${hi}.`;
+      }
+    } else {
+      const rows = P[{ day: "days" }[PT.view] || PT.view], byR = PT.view === "opp";
+      el.innerHTML = ptRows(rows, base, byR);
+      const ex = byR ? extremes(rows, (r) => vsRating(r.p), (r) => `${vsRating(r.p) >= 0 ? "+" : "−"}${Math.abs(vsRating(r.p)).toFixed(0)} vs the prediction`) : extremes(rows, (r) => score(r.p), pct);
+      cap2.innerHTML = `${esc(note)} ${byR ? "" : "The tick is your usual score; the number on the right is games."} ${ex}`.trim();
     }
     // everything as tables
-    const tbl = (title, rows) => rows.some((r) => r.p.n) ? `<h4>${esc(title)}</h4><table><thead><tr><th>Group</th><th>Games</th><th>Won</th><th>Drawn</th><th>Lost</th><th>Score</th><th>vs rating</th><th>Accuracy</th></tr></thead><tbody>${rows.filter((r) => r.p.n).map((r) => `<tr><td>${esc(r.label)}</td><td>${r.p.n}</td><td>${r.p.w}</td><td>${r.p.d}</td><td>${r.p.l}</td><td>${score(r.p).toFixed(0)}%</td><td>${r.p.exp ? (vsRating(r.p) >= 0 ? "+" : "") + vsRating(r.p).toFixed(0) : "-"}</td><td>${r.acc.length ? (r.acc.reduce((a, b) => a + b, 0) / r.acc.length).toFixed(0) + "%" : "-"}</td></tr>`).join("")}</tbody></table>` : "";
-    $("#pt-tables").innerHTML = tbl("Hour of day", P.hours) + tbl("Day of the week", P.days) + tbl("Game in a session", P.session) + tbl("After your last game", P.after) + tbl("Opponent's rating", P.opp) + tbl("Game length", P.length) + tbl("Colour", P.color);
+    const tbl = (title, rows) => rows.some((r) => r.p.n) ? `<h4>${esc(title)}</h4><table><thead><tr><th>Group</th><th>Games</th><th>Won</th><th>Drawn</th><th>Lost</th><th>Score</th><th>vs rating</th><th>Accuracy</th></tr></thead><tbody>${rows.filter((r) => r.p.n).map((r) => `<tr><td>${esc(r.label)}</td><td>${r.p.n}</td><td>${r.p.w}</td><td>${r.p.d}</td><td>${r.p.l}</td><td>${score(r.p).toFixed(0)}%</td><td>${r.p.exp ? (vsRating(r.p) >= 0 ? "+" : "−") + Math.abs(vsRating(r.p)).toFixed(0) : "-"}</td><td>${r.acc.length ? (r.acc.reduce((a, b) => a + b, 0) / r.acc.length).toFixed(0) + "%" : "-"}</td></tr>`).join("")}</tbody></table>` : "";
+    const endT = (m, verb) => { const tot = [...m.values()].reduce((a, b) => a + b, 0); return tot ? `<h4>How your ${verb} end</h4><table><tbody>${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc({ checkmate: "Checkmate", resignation: "Resignation", time: "On time", abandoned: "Abandoned", other: "Other" }[k] || cap(k))}</td><td>${v}</td><td>${(100 * v / tot).toFixed(0)}%</td></tr>`).join("")}</tbody></table>` : ""; };
+    $("#pt-tables").innerHTML = tbl("Hour of day", P.hours) + tbl("Day of the week", P.days) + tbl("Game in a session", P.session) + tbl("After your last game", P.after) + tbl("Opponent's rating", P.opp) + tbl("Game length", P.length) + tbl("Colour", P.color) + endT(P.ends.W, "wins") + endT(P.ends.L, "losses");
   }
 
   /* ------------------------------------------------------------ immortal games: your best wins */
@@ -3020,8 +3026,17 @@
     el.innerHTML = fbHtml({ text, comment });
   }
 
+  // colour theme and light/dark mode; remembered in this browser too so the next load starts in the right colours
+  function applyLook() {
+    const st = state.settings, root = document.documentElement, ui = st.ui || "forest", mode = st.mode || "auto";
+    if (root.dataset.ui !== ui) root.dataset.ui = ui;
+    if (mode === "light" || mode === "dark") root.dataset.theme = mode; else delete root.dataset.theme;
+    try { localStorage.setItem("og-look", JSON.stringify({ ui, mode })); } catch (e) { /* private mode */ }
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = getComputedStyle(root).getPropertyValue("--g2").trim() || "#2d5c46";
+  }
   function render() {
     document.body.dataset.board = state.settings.theme;
+    applyLook();
     if (route !== "puzzles" && PZ && PZ.finished) PZ = null;
     if (route !== "puzzles" && LP) { if (LP.mode === "rush" && !LP.over) lpEnd("Run ended"); clearInterval(LP.timer); LP = null; }
     const name = route.startsWith("course-") ? "course" : route;
@@ -3820,6 +3835,8 @@
     const st = state.settings;
     $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false; $("#s-vol").value = st.vol != null ? st.vol : 0.8; $("#s-vol").disabled = st.sound === false;
     $$("#s-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === st.theme));
+    $$("#s-ui button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === (st.ui || "forest")));
+    $$("#s-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === (st.mode || "auto")));
     renderEngPrefs(); renderLiPrefs();
     $("#s-store").textContent = store.mode === "account" ? "Your progress is saved to your Claude account, so it follows you between devices." : "Your progress is saved in this browser only. Use backups to move it.";
   }
@@ -3954,6 +3971,8 @@
     }
     else if (a === "del-custom") { confirmBox("Delete this course and its progress?", () => { const id = el.dataset.c; state.custom = state.custom.filter((x) => x.id !== id); delete state.enabled[id]; for (const k of Object.keys(state.cards)) if (k.startsWith(id + "|")) delete state.cards[k]; touch(); rebuildCourses(); go("courses"); }); }
     else if (a === "theme") { state.settings.theme = el.dataset.t; touch(); render(); }
+    else if (a === "ui") { state.settings.ui = el.dataset.t; touch(); render(); }
+    else if (a === "mode") { state.settings.mode = el.dataset.m; touch(); render(); }
     else if (a === "gm-site") { state.settings.site = el.dataset.s; touch(); renderGmSite(); const u = (state.settings.users || {})[el.dataset.s]; $("#gm-user").value = u || ""; $("#gm-fetchst").innerHTML = ""; }
     else if (a === "gm-fetch") { if (RUN_IMPORT) fetchMyGames(RUN_IMPORT); }
     else if (a === "gl-res") { GL.res = el.dataset.v; GL.show = 50; renderGmList(); }
@@ -3985,7 +4004,7 @@
     else if (a === "rv-coach") rvCoach();
     else if (a === "rv-open") rvOpenStored(el.dataset.id);
     else if (a === "rv-moment") rvOpenStored(el.dataset.id, +el.dataset.k);
-    else if (a === "pt-speed") { PT.speed = el.dataset.v; renderPatterns(); }
+    else if (a === "pt-view") { PT.view = el.dataset.v; renderPatterns(); }
     else if (a === "im-speed") { IM.speed = el.dataset.v; IM.show = 10; renderImmortal(); }
     else if (a === "im-more") { IM.show += 10; renderImmortal(); }
     else if (a === "im-pgn") { const g = findReview(el.dataset.id); if (g) copyText(pgnOfReview(g), "PGN"); }
@@ -4121,6 +4140,7 @@
     $("#s-auto").addEventListener("change", (e) => { state.settings.autoNext = e.target.checked; touch(); });
     $("#s-coords").addEventListener("change", (e) => { state.settings.coords = e.target.checked; touch(); });
     $("#gl-q").addEventListener("input", (e) => { GL.q = e.target.value; GL.show = 50; renderGmList(); });
+    $("#pt-speed").addEventListener("change", (e) => { PT.speed = e.target.value; renderPatterns(); });
     $("#gl-todo").addEventListener("change", (e) => { GL.todo = e.target.checked; renderGmList(); });
     $("#rush-theme").addEventListener("change", (e) => { rushTheme = e.target.value; renderPzHub(); });
     $("#s-sound").addEventListener("change", (e) => { state.settings.sound = e.target.checked; $("#s-vol").disabled = !e.target.checked; touch(); if (e.target.checked) SND.play("move"); });
