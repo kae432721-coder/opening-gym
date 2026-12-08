@@ -1,5 +1,12 @@
 const C = require(__dirname + "/../../docs/engine.js");
-const COURSES = require(__dirname + "/../../docs/courses.js");
+const GAMBITS = require(__dirname + "/../../docs/gambits.js");
+// the built-in courses plus one course per gambit, made the same way the app makes them
+const COURSES = require(__dirname + "/../../docs/courses.js").concat(GAMBITS.map((g) => ({ id: "gb-" + g.id, name: g.name, side: g.side, kind: "repertoire", lines: g.lines })));
+for (const g of GAMBITS) {
+  const b = new (require(__dirname + "/../../docs/engine.js").Board)();
+  for (const s of g.moves.split(" ")) { try { b.push(b.parse(s)); } catch (e) { console.log("ILLEGAL gambit position", g.id, s); process.exitCode = 1; } }
+  if (typeof g.ev !== "number") { console.log("no evaluation for", g.id); process.exitCode = 1; }
+}
 let errors = 0, cards = 0, lines = 0, comments = 0;
 const ids = new Set();
 function parseLine(line) {
