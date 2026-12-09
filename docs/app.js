@@ -37,7 +37,7 @@
     });
   }
   let cuRaf = 0;
-  new MutationObserver(() => { cancelAnimationFrame(cuRaf); cuRaf = requestAnimationFrame(countUps); }).observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
+  new MutationObserver(() => { cancelAnimationFrame(cuRaf); cuRaf = requestAnimationFrame(() => { countUps(); syncSteppers(); }); }).observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
   // card glow follows the pointer (CSS draws it; this only reports where the pointer is)
   let spotEl = null, spotRaf = 0, spotXY = null;
   document.addEventListener("pointermove", (e) => {
@@ -263,7 +263,7 @@
     s.s++;
     if (q < 3) { s.r = 0; s.i = 0; s.l++; s.e = Math.max(1.3, s.e - 0.15); s.d = now; }
     else {
-      let iv = s.r === 0 ? 1 : s.r === 1 ? (q === 5 ? 4 : 3) : s.i * s.e * (q === 3 ? 0.8 : q === 5 ? 1.2 : 1);
+      let iv = s.r === 0 ? 1 : s.r === 1 ? (q === 5 ? 4 : 3) : (s.i + Math.max(0, now - s.d) / 2) * s.e * (q === 3 ? 0.8 : q === 5 ? 1.2 : 1);
       s.e = Math.max(1.3, s.e + 0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
       s.i = Math.max(1, Math.round(iv)); s.r++; s.d = now + s.i;
     }
@@ -542,7 +542,7 @@
   }
   function startDaily() {
     const due = dueIds(), fresh = newIds(null, newLeft());
-    if (!due.length && !fresh.length) { toast(enabledCourses().length ? "Nothing due. Come back tomorrow, or learn a new line from Courses." : "Add a course to your daily practice first."); go(enabledCourses().length ? "today" : "courses"); return; }
+    if (!due.length && !fresh.length) { toast(enabledCourses().length ? "Nothing due. Come back tomorrow, or learn a new line from Openings." : "Add a course to your daily practice first."); go(enabledCourses().length ? "today" : "courses"); return; }
     startSession("daily", due.concat(fresh), "Today's practice");
   }
   function startCourse(courseId, onlyNew) {
@@ -785,7 +785,8 @@
 
   function analyzeGames(text, wanted, progress) {
     return new Promise((resolve) => {
-      const raw = E.splitPgn(text).slice(0, 6000);
+      const seen = new Set();
+      const raw = E.splitPgn(text).filter((g) => { const h = g.headers || {}, k = [h.Link || h.Site || "", h.UTCDate || h.Date || "", h.UTCTime || h.EndTime || "", h.White || "", h.Black || "", h.Result || "", (g.movetext || "").replace(/\s+/g, " ").trim().slice(0, 400)].join("|"); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6000);
       const names = new Map();
       for (const g of raw) for (const k of ["White", "Black"]) { const n = (g.headers[k] || "").trim(); if (n) names.set(n.toLowerCase(), (names.get(n.toLowerCase()) || 0) + 1); }
       let user = (wanted || "").trim().toLowerCase();
@@ -1291,7 +1292,7 @@
     if (phs.length >= 2) {
       const best = phs.reduce((a, b) => (ph[a] >= ph[b] ? a : b)), worst = phs.reduce((a, b) => (ph[a] <= ph[b] ? a : b));
       if (ph[best] - ph[worst] >= 8) out.push(`${me ? "Your" : who + "'s"} ${best} was the strongest part (${Math.round(ph[best])}%), the ${worst} the weakest (${Math.round(ph[worst])}%).`);
-      else out.push(`${who} played at an even level throughout (around ${Math.round(R.rv.acc[side])}% accuracy).`);
+      else { const a = Math.round(R.rv.acc[side]); out.push(a >= 85 ? `${who} played well in every phase (around ${a}% accuracy).` : a >= 70 ? `${who} played at a steady level throughout (around ${a}% accuracy).` : `${me ? "Every phase was hard going for you" : "Every phase was hard going for " + who} (around ${a}% accuracy).`); }
     }
     const bl = mine.filter((r) => r.cls === "blunder"), worst = mine.filter((r) => RVW.BAD.has(r.cls)).sort((a, b) => b.loss - a.loss)[0];
     if (worst && worst.loss >= 15) out.push(`The turning point was ${moveNo(worst.k)} ${worst.san}${worst.cls === "blunder" ? "??" : worst.cls === "mistake" ? "?" : ""}: ${whose} winning chances fell from ${Math.round(worst.wb)}% to ${Math.round(worst.wa)}%.`);
@@ -1312,7 +1313,7 @@
     const R = RV, m = R.meta, n = R.rp.moves.length, done = !!R.rv;
     const you = (c) => (m.me === c ? ' <span class="you">you</span>' : "");
     $("#rv-head").innerHTML = `<p class="crumb"><a href="#games" data-act="rv-close">My games</a></p>
-      <h2 class="rv-title">${esc(m.white)}${m.wr ? ` (${m.wr})` : ""}${you("w")} <span class="vs">vs</span> ${esc(m.black)}${m.br ? ` (${m.br})` : ""}${you("b")}</h2>
+      <h2 class="rv-title"><span class="pl">${esc(m.white)}${m.wr ? ` (${m.wr})` : ""}${you("w")}</span> <span class="vs">vs</span> <span class="pl">${esc(m.black)}${m.br ? ` (${m.br})` : ""}${you("b")}</span></h2>
       <p class="small">${[m.result && m.result !== "*" ? m.result : "", m.opening, m.date, m.speed ? m.speed[0].toUpperCase() + m.speed.slice(1) : ""].filter(Boolean).map(esc).join(" - ")}${m.link ? ` - <a href="${esc(m.link)}" target="_blank" rel="noopener">original game</a>` : ""}</p>
       ${m.me ? "" : `<p class="small">Which side were you? <button class="btn ghost sm" data-act="rv-me" data-c="w">White</button> <button class="btn ghost sm" data-act="rv-me" data-c="b">Black</button></p>`}`;
     let st = "";
@@ -1327,7 +1328,7 @@
     $("#rv-report").hidden = tab !== "report"; $("#rv-mv").hidden = tab !== "moves";
     if (done && tab === "report") {
       const a = R.rv.acc, ph = phaseAcc(R);
-      const cell = (c) => `<div class="acc ${c}${m.me === c ? " me" : ""}"><span>${esc(c === "w" ? m.white : m.black)}${m.me === c ? " (you)" : ""}</span><b>${a[c] == null ? "-" : a[c].toFixed(1)}</b><small>accuracy</small></div>`;
+      const cell = (c) => `<div class="acc ${c}${m.me === c ? " me" : ""}"><span>${esc(c === "w" ? m.white : m.black)}${m.me === c && !/^you$/i.test(c === "w" ? m.white : m.black) ? " (you)" : ""}</span><b>${a[c] == null ? "-" : a[c].toFixed(1)}</b><small>accuracy</small></div>`;
       const rows = ["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"].map((c) => `<tr class="${R.rv.counts.w[c] + R.rv.counts.b[c] ? "" : "zero"}"><td class="n c-${c}">${R.rv.counts.w[c]}</td><td class="l">${icon(c)} ${esc(RVW.LABEL[c])}</td><td class="n c-${c}">${R.rv.counts.b[c]}</td></tr>`).join("");
       const phRow = (key, label) => { const gw = gradeOf(ph.w[key]), gb = gradeOf(ph.b[key]); return gw || gb ? `<tr><td class="n">${gw ? `${icon(gw)} ${Math.round(ph.w[key])}` : "-"}</td><td class="l">${label}</td><td class="n">${gb ? `${icon(gb)} ${Math.round(ph.b[key])}` : "-"}</td></tr>` : ""; };
       const keys = R.rv.recs.filter((r) => NOTABLE.includes(r.cls) && (!m.me || r.color === m.me || r.cls === "blunder" || r.cls === "brilliant"));
@@ -1364,7 +1365,7 @@
   }
   function graphSvg(R) {
     const w = R.rv.wWhite, n = w.length - 1, W = 600, H = 110;
-    const x = (j) => (n ? (j / n) * W : 0), y = (v) => H - (v / 100) * H;
+    const P = 7, x = (j) => (n ? (j / n) * W : 0), y = (v) => P + (H - 2 * P) * (1 - v / 100);
     const d = `M0,${H} ` + w.map((v, j) => `L${x(j).toFixed(1)},${y(v).toFixed(1)}`).join(" ") + ` L${W},${H} Z`;
     const marks = R.rv.recs.filter((r) => NOTABLE.includes(r.cls)).map((r) => `<circle cx="${x(r.k + 1).toFixed(1)}" cy="${y(w[r.k + 1]).toFixed(1)}" r="4.5" class="gm c-${r.cls}"><title>${esc(moveNo(r.k) + " " + r.san + ": " + RVW.LABEL[r.cls])}</title></circle>`).join("");
     return `<div class="gwrap"><svg viewBox="0 0 ${W} ${H}" class="rv-svg" role="img" aria-label="Evaluation graph: white area is White's winning chances. Click to jump to a move."><rect width="${W}" height="${H}" class="gb"/><path d="${d}" class="gw"/><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="gmid"/>${marks}<line x1="${x(R.ply).toFixed(1)}" x2="${x(R.ply).toFixed(1)}" y1="0" y2="${H}" class="gcur"/><line x1="-10" x2="-10" y1="0" y2="${H}" class="ghov"/></svg><div class="gtip" hidden></div></div>`;
@@ -1427,7 +1428,7 @@
     ex.innerHTML = `<p class="rv-h">${icon(r.cls)} <b>${esc(moveNo(k) + " " + d.head)}</b><span class="ev">${esc(d.evalAfter)}</span></p>
       <p>${esc(d.text)}</p>
       ${RVW.BAD.has(r.cls) && d.bestLine ? `<p class="small">Best line: ${esc(d.bestLine)}</p>` : ""}${clk}
-      <div class="row">${showBest ? `<button class="btn ghost sm" data-act="rv-best" aria-pressed="${R.view === "best"}">${R.view === "best" ? "Back to the game move" : "Show best move"}</button>` : ""}${RVW.BAD.has(r.cls) ? `<button class="btn sm" data-act="rv-retry">Retry this move</button>` : ""}${SAMPLE ? `<button class="btn ghost sm" data-act="rv-coach">Ask the coach</button>` : ""}</div>
+      <div class="row">${showBest ? `<button class="btn ghost sm" data-act="rv-best" aria-pressed="${R.view === "best"}">${R.view === "best" ? "Back to the game move" : "Show best move"}</button>` : ""}${RVW.BAD.has(r.cls) && (!R.meta.me || r.color === R.meta.me) ? `<button class="btn sm" data-act="rv-retry">Retry this move</button>` : ""}${SAMPLE ? `<button class="btn ghost sm" data-act="rv-coach">Ask the coach</button>` : ""}</div>
       <p id="rv-coach-out" class="coach" hidden></p>`;
   }
   function rvExBoard(R, orient) {
@@ -1594,6 +1595,18 @@
     const ms = Date.UTC(+d[1], +d[2] - 1, +d[3], +t[1], +t[2], +(t[3] || 0));
     return isNaN(ms) ? null : new Date(ms);
   }
+  // how long a game took: clock time both players used (from %clk), else a rough guess from the time control
+  function durOf(g) {
+    const m = /^(\d+)(?:\+(\d+))?$/.exec(g.tc || ""); if (!m) return 0;
+    const base = +m[1], inc = +(m[2] || 0), plies = g.plies || (g.sans ? g.sans.length : 0);
+    if (g.clk && g.clk.some((c) => c != null)) {
+      let lw = null, lb = null, nw = 0, nb = 0;
+      g.clk.forEach((c, i) => { if (i % 2 === 0) { nw++; if (c != null) lw = c; } else { nb++; if (c != null) lb = c; } });
+      const uw = lw != null ? Math.max(0, base + inc * nw - lw) : 0, ub = lb != null ? Math.max(0, base + inc * nb - lb) : 0;
+      return (uw + ub) * 1000;
+    }
+    return Math.min(2 * base + inc * plies, plies * 12) * 600;   // about 60% of the clock time a full game could use
+  }
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const hh = (h) => String(h % 24).padStart(2, "0") + ":00";
   let PT = { speed: "all", view: "hour" };
@@ -1603,7 +1616,7 @@
     const ctx = new Map();
     let pos = 0, prev = null, runW = 0, runL = 0;
     live.forEach((x) => {
-      const same = prev && x.t - prev.t <= 45 * 60000;
+      const same = prev && x.t - (prev.t.getTime() + durOf(prev.g)) <= 30 * 60000;
       pos = same ? pos + 1 : 1;
       if (!same) { runW = 0; runL = 0; }
       ctx.set(x.g, { t: x.t, pos, last: same ? prev.g.res : null, runW, runL });
@@ -1667,7 +1680,7 @@
     return `<ul class="ptr">${rows.filter((r) => r.p.n).map((r) => {
       const sc = score(r.p), few = r.p.n < 5, mark = byRating && r.p.exp ? 100 * r.p.exp / r.p.n : base, vr = vsRating(r.p);
       const tip = `Won ${r.p.w}, drew ${r.p.d}, lost ${r.p.l}${r.p.exp ? `; ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${r.acc.length >= 3 ? `; ${avg(r.acc).toFixed(0)}% accuracy` : ""}`;
-      return `<li class="${few ? "few" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><small>${r.p.n}</small></li>`;
+      return `<li class="${few ? "few" : ""}${sc < mark - 2 ? " below" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><small>${r.p.n}</small></li>`;
     }).join("")}</ul>`;
   }
   function colChart(el, rows, base) {
@@ -1722,10 +1735,11 @@
     const extremes = (rows, val, fmt) => {
       const ok = rows.filter((r) => r.p.n >= minN); if (ok.length < 2) return "";
       const sorted = ok.slice().sort((a, b) => val(b) - val(a)), hi = sorted[0], lo = sorted[sorted.length - 1];
+      if (val(hi) - val(lo) < 8) return `No real difference: every group is within ${Math.max(1, Math.round(val(hi) - val(lo)))} points of the others.`;
       return `Best: <b>${esc(hi.label)}</b> (${fmt(hi)}). Worst: <b>${esc(lo.label)}</b> (${fmt(lo)}).`;
     };
     const pct = (r) => `${score(r.p).toFixed(0)}%, ${pl(r.p.n, "game")}`;
-    const note = { day: "", session: "A session is games started within 45 minutes of each other.", after: "Your previous game in the same session.", length: "", opp: "Rating gap: your opponent's rating minus yours. The tick on each bar is what the ratings predicted." }[PT.view] || "";
+    const note = { day: "", session: "A session is a run of games with breaks of 30 minutes or less.", after: "Your previous game in the same session.", length: "", opp: "Rating gap: your opponent's rating minus yours. The tick on each bar is what the ratings predicted." }[PT.view] || "";
     if (PT.view === "hour") {
       colChart(el, P.hours, base);
       cap2.innerHTML = `Each column is the hour you start a game; the line is your usual score. Pale columns have under 5 games. ${extremes(P.blocks, (r) => score(r.p), pct).replace("Best:", "Best 3 hours:").replace("Worst:", "Worst 3 hours:")}`;
@@ -1808,8 +1822,8 @@
         <div class="imm-x">${x.tags.length ? `<ul class="imm-tags">${x.tags.map((t) => `<li>${t.cls ? icon(t.cls) : ""}${esc(t.t)}</li>`).join("")}</ul>` : ""}
         ${sig ? `<p class="small">Key moment: <b>${esc(moveNo(sig.k) + " " + sig.san)}</b> (${esc(RVW.LABEL[sig.cls].toLowerCase())})</p>` : ""}
         <div class="row"><button class="btn sm" data-act="rv-open" data-id="${esc(g.id)}">Review</button>${sig ? `<button class="btn ghost sm" data-act="rv-moment" data-id="${esc(g.id)}" data-k="${sig.k}">Key moment</button>` : ""}<button class="btn ghost sm" data-act="im-pgn" data-id="${esc(g.id)}">Copy PGN</button>${g.link ? `<a class="btn ghost sm" href="${esc(g.link)}" target="_blank" rel="noopener">Open on site</a>` : ""}</div></div></article>`;
-    }).join("") : `<p class="empty">${!mineN ? "Analyse your games and your best wins show up here." : all.length ? "No wins at this speed yet." : `None of your ${pl(mineN, "analysed game")} is a win that qualifies yet (wins of 10+ moves, or shorter ones with a brilliant move).`}</p>
-      ${!mineN ? `<div class="row"><button class="btn" data-act="all-go">Analyse all my games</button></div>` : ""}`;
+    }).join("") : `<div class="im-empty"><p class="empty">${!mineN ? "Analyse your games and your best wins show up here." : all.length ? "No wins at this speed yet." : `None of your ${pl(mineN, "analysed game")} is a win that qualifies yet (wins of 10+ moves, or shorter ones with a brilliant move).`}</p>
+      ${!mineN ? `<div class="row"><button class="btn" data-act="all-go">Analyse all my games</button></div>` : ""}</div>`;
     $("#im-more").hidden = list.length <= IM.show;
     $("#im-n").textContent = all.length ? `${pl(all.length, "win")} ranked from ${pl(mineN, "analysed game")}` : "";
   }
@@ -1971,8 +1985,11 @@
     return out;
   }
   function pzStartRating() {
+    // puzzles are Lichess-rated, so start from your game rating on the Lichess scale (Chess.com ratings converted)
+    let lv = null; try { lv = myLevel(); } catch (e) { /* no games yet */ }
+    if (lv && lv.lr) return clamp(Math.round(lv.lr), 600, 2600);
     const rs = REV.list.filter((g) => g.me).map((g) => (g.me === "w" ? g.wr : g.br)).filter((x) => x > 0);
-    return rs.length ? clamp(Math.round(rs.reduce((a, b) => a + b, 0) / rs.length), 400, 2600) : 1200;
+    return rs.length ? clamp(toLichess(Math.round(rs.reduce((a, b) => a + b, 0) / rs.length), "chesscom", "blitz"), 600, 2600) : 1500;
   }
   function pzRecord(p, ok) {
     const P = state.puz, t = TODAY();
@@ -1980,7 +1997,7 @@
     const rated = it.last !== t && p.kind !== "fame";
     let delta = 0;
     if (rated) {
-      if (P.r == null) P.r = pzStartRating();
+      if (P.r == null) { P.r = pzStartRating(); if (PZ && PZ.r0 == null) PZ.r0 = P.r; }
       const exp = 1 / (1 + Math.pow(10, (p.D - P.r) / 400)), K = P.n < 20 ? 40 : 24;
       delta = Math.round(K * ((ok ? 1 : 0) - exp));
       P.r = clamp(P.r + delta, 100, 3200); P.n++;
@@ -2129,7 +2146,7 @@
     if (clean) PZ.solved++;
     if (!clean && !c.again && p.kind !== "fame") PZ.retry.push(p);
     PZ.results.push({ p, ok: clean, delta: res.delta });
-    const head = p.kind === "fame" ? `${san} - you found it again!` : clean ? `${san} - solved!` : `${san} - solved, with help.`;
+    const head = p.kind === "fame" ? `${san} - you found it again!` : clean ? `${san} - solved!` : c.hints ? `${san} - solved, with help.` : `${san} - solved on a second try.`;
     c.msg = { text: head, kind: "ok", extra: "done", note: note || "", delta: res.rated ? res.delta : null };
     renderPzSide();
     if (p.kind === "fame" && m) setTimeout(() => { if (PZ && PZ.cur === c) PB.set(c.board, p.side, [m[0], m[1]], { badge: { sq: m[1], cls: p.mo.cls, label: RVW.LABEL[p.mo.cls] } }); }, 260);
@@ -2304,7 +2321,7 @@
     }
     if (pzTab === "themes") {
       const groups = ["Motifs", "Checkmates", "Phases", "Length"];
-      $("#pz-themegrid").innerHTML = groups.map((g) => `<h4>${g}</h4><div class="tgrid">${LI_THEMES.filter((t) => t[2] === g).map(([k, name, , desc]) => { const st = themeStat(k); return `<div class="tcard"><b>${esc(name)}</b><small>${esc(desc)}</small><span class="bar"><i style="width:${st.sr == null ? 0 : Math.round(st.sr * 100)}%"></i></span><small>${st.sr == null ? "Not tried yet" : `${Math.round(st.sr * 100)}% of your last ${st.n}`}</small><span class="row"><button class="btn sm" data-act="lp-theme" data-t="${k}">Practise</button><button class="btn ghost sm" data-act="rush-theme" data-t="${k}">Rush</button></span></div>`; }).join("")}</div>`).join("");
+      $("#pz-themegrid").innerHTML = groups.map((g) => `<h4>${g}</h4><div class="tgrid">${LI_THEMES.filter((t) => t[2] === g).map(([k, name, , desc]) => { const st = themeStat(k); return `<div class="tcard"><b>${esc(name)}</b><small>${esc(desc)}</small><span class="bar"><i style="width:${st.sr == null ? 0 : Math.round(st.sr * 100)}%"></i></span><small>${st.sr == null ? "Not tried yet" : `${Math.round(st.sr * 100)}% of your last ${st.n}`}</small><span class="row"><button class="btn ghost sm" data-act="lp-theme" data-t="${k}">Practise</button><button class="btn ghost sm" data-act="rush-theme" data-t="${k}">Rush</button></span></div>`; }).join("")}</div>`).join("");
     }
     if (pzTab === "mine" || pzTab === "fame") renderPzMine(all, P);
   }
@@ -2424,7 +2441,7 @@
     if (o.play) AN.orient = o.play.side;
     AN.over = gameOver();
   }
-  function openAnalysis(o) { newAnalysis(o); go("analysis"); anAfter(false); }
+  function openAnalysis(o) { newAnalysis(o); if (o && o.ply != null && AN) { AN.ply = clamp(o.ply, 0, AN.moves.length); AN.over = gameOver(); } go("analysis"); anAfter(false); }
   function anBoard(ply) { const b = new E.Board(AN.start), n = ply == null ? AN.ply : ply; for (let i = 0; i < n; i++) b.push(AN.moves[i]); return b; }
   function gameOver() {
     const b = anBoard(), ms = b.moves();
@@ -2499,12 +2516,17 @@
       catch (e) { toast("That FEN doesn't look right."); }
       return;
     }
+    if (t.includes("/") && !/\d\.\s*[a-hNBRQKO]/.test(t)) { toast("That FEN doesn't look right."); return; }
     const g = E.splitPgn(t)[0];
     const fen = g && g.headers && g.headers.FEN;
     const sans = E.parseMovetext(g ? g.movetext : t).map((x) => x.san);
-    if (!sans.length && !fen) { toast("Couldn't read any moves there."); return; }
+    if (!sans.length && !fen) { toast("Couldn't read any moves there. Paste a FEN or a PGN."); return; }
+    // check the moves first, so a bad paste doesn't wipe the board
+    let b0; try { b0 = new E.Board(fen || E.START_FEN); } catch (e) { toast("The FEN in that PGN doesn't look right."); return; }
+    let okN = 0; for (const s2 of sans) { const m = moveFromSan(b0, s2); if (!m) break; b0.push(m); okN++; }
+    if (!okN && !fen) { toast("Couldn't read any legal moves there. Paste a FEN or a PGN."); return; }
     openAnalysis({ fen, sans });
-    toast(`Loaded ${AN.moves.length} move${AN.moves.length === 1 ? "" : "s"}`);
+    toast(okN < sans.length ? `Loaded ${okN} of ${sans.length} moves (move ${okN + 1}, ${sans[okN]}, isn't legal there).` : `Loaded ${okN} move${okN === 1 ? "" : "s"}`);
   }
   function anReview() {
     if (!AN || !AN.moves.length || AN.start !== E.START_FEN) return;
@@ -2811,7 +2833,7 @@
   }
   function lpRate(p, ok) {
     const P = state.puz, t = TODAY();
-    if (P.r == null) P.r = pzStartRating();
+    if (P.r == null) { P.r = pzStartRating(); if (LP && LP.r0 == null) LP.r0 = P.r; }
     const exp = 1 / (1 + Math.pow(10, ((p.rating || P.r) - P.r) / 400)), K = P.n < 30 ? 32 : 16;
     const delta = Math.round(K * ((ok ? 1 : 0) - exp));
     P.r = clamp(P.r + delta, 100, 3300); P.n++;
@@ -2939,7 +2961,7 @@
     }
     if (!c.failed && !c.hints) { L.streak++; c.delta = lpRate(p, true); lpRecordThemes(p, true); L.results.push({ p, ok: true, delta: c.delta }); }
     else if (!c.failed) { c.delta = lpRate(p, false); lpRecordThemes(p, false); L.results.push({ p, ok: false, delta: c.delta }); }
-    c.msg = { kind: "ok", text: c.failed || c.hints ? "Solved, with help." : "Solved!" };
+    c.msg = { kind: "ok", text: c.hints ? "Solved, with help." : c.failed ? "Solved on a second try." : "Solved!" };
     renderLpSide();
     if (state.settings.autoNext && !c.failed && !c.hints) c.auto = setTimeout(() => { if (LP === L && L.cur === c) lpNext(); }, 1500);
   }
@@ -2984,7 +3006,7 @@
     }
     const delta = R != null && L.r0 != null ? R - L.r0 : 0;
     top.innerHTML = `<div class="rush-top rated"><div><small>Puzzle rating</small><b>${R != null ? R : "-"}</b>${L.cur && L.cur.delta != null ? `<span class="dl ${L.cur.delta >= 0 ? "up" : "dn"}">${L.cur.delta >= 0 ? "+" : ""}${L.cur.delta}</span>` : ""}</div><div><small>This session</small><b>${delta >= 0 ? "+" : ""}${delta}</b></div><div><small>Streak</small><b>${L.streak}</b></div></div>`;
-    if (L.error) { box.innerHTML = `<p>${esc(L.error)}</p><div class="row"><button class="btn ghost" data-act="lp-hub">Back to puzzles</button></div>`; return; }
+    if (L.error) { box.innerHTML = `<p>${esc(L.error)}</p><div class="row"><button class="btn" data-act="lp-again">Try again</button><button class="btn ghost" data-act="lp-hub">Back to puzzles</button></div>`; return; }
     const c = L.cur;
     if (!c) { box.innerHTML = `<p>Loading puzzles...</p>`; return; }
     const p = c.p, th = p.themes.filter((t) => LI_NAME[t] && !SKIP_STAT.has(t));
@@ -3014,7 +3036,7 @@
     const shown = withRv.slice(0, GL.show);
     box.querySelector("#gl-body").innerHTML = shown.length ? `<div class="scroll"><table class="stack gl"><thead><tr><th>Opponent</th><th>Date</th><th>Colour</th><th>Result</th><th>Opening</th><th>Accuracy</th><th></th></tr></thead><tbody>${shown.map(({ g, id, rv }) => {
       const opp = g.color === "w" ? g.black : g.white, a = rv && rv.acc ? rv.acc[g.color] : null;
-      return `<tr><td>${esc(opp)}${g.or ? ` <small>(${g.or})</small>` : ""}</td><td>${esc(g.date || "-")}</td><td>${g.color === "w" ? "White" : "Black"}</td><td><span class="res r-${g.res}">${g.res === "W" ? "Win" : g.res === "L" ? "Loss" : "Draw"}</span></td><td>${esc(familyOf(g.op))}</td><td>${a != null ? a.toFixed(0) + "%" : "-"}</td><td><button class="btn ${rv ? "ghost" : ""} sm" data-act="rv-open-imp" data-id="${esc(id)}">${rv ? "Open" : "Review"}</button></td></tr>`;
+      return `<tr><td>${esc(opp)}${g.or ? ` <small>(${g.or})</small>` : ""}</td><td>${esc(g.date || "-")}</td><td>${g.color === "w" ? "White" : "Black"}</td><td><span class="res r-${g.res}">${g.res === "W" ? "Win" : g.res === "L" ? "Loss" : "Draw"}</span></td><td>${esc(familyOf(g.op))}</td><td${a != null ? "" : ' class="na"'}>${a != null ? a.toFixed(0) + "%" : "-"}</td><td><button class="btn ghost sm" data-act="rv-open-imp" data-id="${esc(id)}">${rv ? "Open" : "Review"}</button></td></tr>`;
     }).join("")}</tbody></table></div>${withRv.length > GL.show ? `<div class="row"><button class="btn ghost sm" data-act="gl-more">Show more (${withRv.length - GL.show} left)</button></div>` : ""}` : `<p class="empty">No games match.</p>`;
     box.querySelector("#gl-count").textContent = `${withRv.length} game${withRv.length === 1 ? "" : "s"}`;
     $$("#gl-res button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === GL.res));
@@ -3052,7 +3074,8 @@
     if (next.some(([s2]) => E.cleanSan(s2) === E.cleanSan(san))) { EXP.path.push(next.find(([s2]) => E.cleanSan(s2) === E.cleanSan(san))[0]); moveSound(b, m); renderExplorer(); }
     else { XB.flash("no"); toast(`You've never had ${san} on the board here. Try one of the listed moves.`); renderExplorer(); }
   }
-  function showKeys() { $("#keys-help").hidden = false; $("#keys-close").focus(); }
+  function showKeys() { dlgBack = document.activeElement; $("#keys-help").hidden = false; $("#keys-close").focus(); }
+  function hideKeys() { $("#keys-help").hidden = true; if (dlgBack && dlgBack.isConnected && dlgBack.focus) dlgBack.focus({ preventScroll: true }); }
 
   /* ------------------------------------------------------------ rendering */
   let route = "today", lastAnalysis = null, lastScreen = "";
@@ -3183,9 +3206,9 @@
     for (let n = start; n <= t; n++) {
       const d = state.days[dayKey(n)], v = d ? d.done : 0;
       const lvl = v === 0 ? 0 : v < 5 ? 1 : v < 15 ? 2 : v < 30 ? 3 : 4;
-      html += `<i class="h${lvl}" title="${fmtDay(n)}: ${v} moves"></i>`;
+      html += `<i class="h${lvl}${n === t ? " today" : ""}" title="${fmtDay(n)}${n === t ? " (today)" : ""}: ${v} moves"></i>`;
     }
-    el.innerHTML = html;
+    el.innerHTML = ["", "Mon", "", "Wed", "", "Fri", ""].map((d) => `<b aria-hidden="true">${d}</b>`).join("") + html;
     el.style.setProperty("--weeks", Math.ceil((t - start + 1) / 7));
   }
 
@@ -3684,9 +3707,11 @@
         const weak = [];
         for (const key of ["w", "e4", "d4"]) for (const [nm, p] of rep.groups[key]) if (p.n >= 8 && vsRating(p) <= -5 && !GENERIC.test(nm) && nm !== "Unknown") weak.push({ nm, p, color: key === "w" ? "w" : "b" });
         weak.sort((a, b) => vsRating(a.p) - vsRating(b.p)).slice(0, 2).forEach((x) => add(courseForFamily(x.nm, x.color), `A weak spot: in ${x.p.n} games of the ${x.nm} you score ${Math.abs(vsRating(x.p)).toFixed(0)} points per 100 games below what your rating predicts.`, "games", x.color, 3));
+        const covers = (c, key) => { const cc = byId.get(c.id), ls = cc ? cc.lines.map((L) => L.moves.map((m) => m.san).join(" ")) : (c.raw || []); return ls.some((l) => l === key || l.startsWith(key + " ")); };
         rep.trouble.slice(0, 2).forEach((t) => {
           const sans = t.key.split(" "), hit = odbNameOf(sans);
-          add(courseForLine(sans, t.color, { name: `${hit ? hit.name : "Opponent's line"} (as ${t.color === "w" ? "White" : "Black"})` }), `Opponents' ${E.numbered(sans.slice(-1), sans.length - 1)} hurts you: ${Math.round(score(t.p))}% in ${t.p.n} games. This course has the answers.`, "games", t.color, 4);
+          if (items.some((x) => x.color === t.color && covers(x.c, t.key))) return;   // already in a picked course
+          add(courseForLine(sans, t.color, { name: hit ? hit.name : "Opponent's line" }), `Opponents' ${E.numbered(sans.slice(-1), sans.length - 1)} hurts you: ${Math.round(score(t.p))}% in ${t.p.n} games. This course has the answers.`, "games", t.color, 4);
         });
       }
       ELO.err = ""; let elo = (state.recs && state.recs.elo) || null;
@@ -3737,7 +3762,13 @@
     box.hidden = !q; $("#c-home").hidden = !!q;
     if (!q) return;
     const n = normName(q), words = n.split(" ");
-    const built = COURSES.filter((cc) => { const c = cc.course; const t = normName(c.name + " " + c.blurb + " " + c.tags.join(" ") + " " + c.lines.map((l) => l.name).join(" ")); return words.every((w) => t.includes(w)); }).slice(0, 6);
+    // every word must appear somewhere; a match in the course name counts most, then line names, tags, the blurb
+    const built = COURSES.map((cc, i) => {
+      const c = cc.course, nm = normName(c.name), ln = normName(c.lines.map((l) => l.name).join(" ")), tg = normName(c.tags.join(" ")), bl = normName(c.blurb || "");
+      if (!words.every((w) => (nm + " " + ln + " " + tg + " " + bl).includes(w))) return null;
+      const sc = words.reduce((a, w) => a + (nm.includes(w) ? 4 : ln.includes(w) ? 2 : tg.includes(w) ? 1.5 : 1), 0) + (nm.startsWith(words[0]) ? 1 : 0);
+      return { cc, sc, i };
+    }).filter(Boolean).sort((a, b) => b.sc - a.sc || a.i - b.i).slice(0, 6).map((x) => x.cc);
     SEARCH_HITS = ODB.list ? odbSearch(q, 8) : [];
     const rowDb = (h, i) => {
       const side = h.typed ? parityOf(h.sans) : sideOf(h.name, h.sans), id = dbIdFor(h, side), have = byId.get(id), other = side === "w" ? "b" : "w";
@@ -3940,7 +3971,7 @@
     studyAnim = false;
     assist("study", studyEx ? studyEx.board : b, { ply: studyEx ? studyEx.base + studyEx.sans.length : studyPos.ply, orient: L.side });
     $("#co-title").textContent = L.name;
-    $("#co-moves").innerHTML = L.moves.map((m, i) => `${i % 2 === 0 ? `<span class="num">${i / 2 + 1}.</span>` : ""}<button class="mv ${i === studyPos.ply - 1 ? "cur" : ""} ${(i % 2 === 0) === (L.side === "w") && i >= L.start ? "mine" : ""}" data-act="jump" data-p="${i + 1}">${esc(m.san)}</button>`).join(" ");
+    $("#co-moves").innerHTML = L.moves.map((m, i) => `${i % 2 === 0 ? `<span class="mvp"><span class="num">${i / 2 + 1}.</span>` : ""}<button class="mv ${i === studyPos.ply - 1 ? "cur" : ""} ${(i % 2 === 0) === (L.side === "w") && i >= L.start ? "mine" : ""}" data-act="jump" data-p="${i + 1}">${esc(m.san)}</button>${i % 2 === 0 ? "</span>" : ""}`).join(" ");
     const cm = studyPos.ply > 0 ? L.moves[studyPos.ply - 1].comment : "";
     $("#co-comment").textContent = studyPos.ply === 0 ? (L.start ? `Starts after ${E.numbered(L.moves.slice(0, L.start).map((m) => m.san))}. Use the arrows to step through.` : "Use the arrows (or your arrow keys) to step through the line.") : (cm || "");
     $("#co-step").textContent = `${studyPos.ply}/${L.moves.length}`;
@@ -3964,7 +3995,7 @@
       const pct = S.done ? Math.round(100 * S.ok / S.done) : 0;
       box.innerHTML = S.kind === "line"
         ? `<h3>Line complete</h3><p class="big">${S.ok}/${S.done}</p><p>${S.mistakes.length ? "To review: " + esc(S.mistakes.join(", ")) : "Perfect run!"}</p><div class="row"><button class="btn" data-act="line-again">Drill again</button><a class="btn ghost" href="#course-${esc(S.cc.course.id)}">Back to course</a></div>`
-        : `<h3>Session complete</h3><p class="big">${S.ok}/${S.done}</p><p>${pct}% correct first time or after one slip. ${dueIds().length ? dueIds().length + " still due." : "Nothing else due today."}</p><p class="small">Due tomorrow: ${forecast(1)[1]}</p><div class="row"><button class="btn" data-act="daily">Keep going</button><a class="btn ghost" href="#today">Back to Home</a></div>`;
+        : `<h3>Session complete</h3><p class="big">${S.ok}/${S.done}</p><p>${pct}% correct first time or after one slip. ${dueIds().length ? dueIds().length + " still due." : "Nothing else due today."}</p><p class="small">Due tomorrow: ${forecast(1)[1]}</p><div class="row">${dueIds().length || newIds(null, newLeft()).length ? `<button class="btn" data-act="daily">Keep going</button>` : newIds(null, 5).length ? `<button class="btn" data-act="more-new">Learn 5 more new moves</button>` : ""}<a class="btn ghost" href="#today">Back to Home</a></div>`;
       renderTop();
       return;
     }
@@ -4004,7 +4035,7 @@
     $("#g-bars-cap").textContent = `Moves practised per day, last 30 days (darker part = correct). Busiest day: ${max} moves.`;
     const fc = forecast(7), fmax = Math.max(1, ...fc);
     $("#g-fc").innerHTML = fc.map((v, i) => `<li><span>${i === 0 ? "Today" : i === 1 ? "Tomorrow" : fmtDay(t + i)}</span><span class="bar"><i style="width:${(100 * v / fmax).toFixed(1)}%"></i></span><b>${v}</b></li>`).join("");
-    $("#g-courses").innerHTML = COURSES.filter((cc) => cc.order.some((id) => state.cards[id])).map((cc) => { const s = courseStats(cc); return `<li><a href="#course-${esc(cc.course.id)}">${esc(cc.course.name)}</a><span class="bar"><i style="width:${(100 * s.learned / Math.max(1, s.total)).toFixed(1)}%"></i><i class="b2" style="width:${(100 * s.learning / Math.max(1, s.total)).toFixed(1)}%"></i></span><small>${s.learned}/${s.total}</small></li>`; }).join("") || `<li class="empty">Start a course and your progress shows here.</li>`;
+    $("#g-courses").innerHTML = COURSES.filter((cc) => cc.order.some((id) => state.cards[id])).map((cc) => { const s = courseStats(cc); return `<li><a href="#course-${esc(cc.course.id)}">${esc(cc.course.name)}</a><span class="bar"><i style="width:${(100 * s.learned / Math.max(1, s.total)).toFixed(1)}%"></i><i class="b2" style="width:${(100 * s.learning / Math.max(1, s.total)).toFixed(1)}%"></i></span><small title="${s.total} moves in this course">${s.learned} learned, ${s.learning} learning</small></li>`; }).join("") || `<li class="empty">Start a course and your progress shows here.</li>`;
     const tough = Object.entries(state.cards).filter(([id, s]) => s.l > 0 && cardInfo(id)).sort((a, b) => b[1].l - a[1].l || a[1].e - b[1].e).slice(0, 8);
     $("#g-tough").innerHTML = tough.length ? tough.map(([id, s]) => { const ci = cardInfo(id); return `<li><b>${esc(E.numbered([ci.move.san], ci.ply))}</b> after ${esc(E.numbered(ci.before.slice(-4).map((m) => m.san), Math.max(0, ci.ply - 4))) || "the start"} <small>${esc(ci.cc.course.name)} - missed ${s.l}x</small></li>`; }).join("") : `<li class="empty">No trouble spots yet.</li>`;
     $("#g-tough-btn").hidden = !tough.length;
@@ -4096,6 +4127,8 @@
     const el = e.target.closest("[data-act]"); if (!el) return;
     const a = el.dataset.act;
     if (a === "daily") startDaily();
+    else if (a === "more-new") { const ids = newIds(null, 5); if (ids.length) startSession("daily", ids, "Extra new moves"); }
+    else if (a === "skip") { const m = $("main"); m.tabIndex = -1; m.focus(); }
     else if (a === "toggle") { const id = el.dataset.c; state.enabled[id] = !state.enabled[id]; touch(); toast(state.enabled[id] ? "Added to daily practice" : "Removed from daily practice"); render(); }
     else if (a === "course-practice") startCourse(el.dataset.c);
     else if (a === "study") { studyPos = { c: el.dataset.c, l: +el.dataset.l, ply: 0 }; go("course-" + el.dataset.c); }
@@ -4152,7 +4185,7 @@
       state.custom = (state.custom || []).filter((x) => x.id !== c.id).concat([c]); state.enabled[c.id] = true; touch(); rebuildCourses();
       toast(`Built "${c.name}" with ${c.lines.length} lines`); go("course-" + c.id);
     }
-    else if (a === "del-custom") { confirmBox("Delete this course and its progress?", () => { const id = el.dataset.c; state.custom = state.custom.filter((x) => x.id !== id); delete state.enabled[id]; for (const k of Object.keys(state.cards)) if (k.startsWith(id + "|")) delete state.cards[k]; touch(); rebuildCourses(); go("courses"); }); }
+    else if (a === "del-custom") { confirmBox("Delete this course and its progress?", () => { const id = el.dataset.c; state.custom = state.custom.filter((x) => x.id !== id); delete state.enabled[id]; for (const k of Object.keys(state.cards)) if (k.startsWith(id + "|")) delete state.cards[k]; touch(); rebuildCourses(); go("courses"); }, "Delete the course"); }
     else if (a === "theme") { state.settings.theme = el.dataset.t; touch(); render(); }
     else if (a === "ui") { state.settings.ui = el.dataset.t; touch(); render(); }
     else if (a === "mode") { state.settings.mode = el.dataset.m; touch(); render(); }
@@ -4167,7 +4200,7 @@
     else if (a === "xp-reset") { EXP.path = []; renderExplorer(); }
     else if (a === "xp-analyse") openAnalysis({ sans: EXP.path.slice(), orient: EXP.color, note: "From your opening explorer." });
     else if (a === "keys") showKeys();
-    else if (a === "keys-close") $("#keys-help").hidden = true;
+    else if (a === "keys-close") hideKeys();
     else if (a === "rv-go") rvGo(+el.dataset.p);
     else if (a === "rv-golook") { if (RV) { RV.tab = "moves"; rvGo(+el.dataset.p); } }
     else if (a === "rv-tab") { if (RV) { RV.tab = el.dataset.t; renderRvGame(); } }
@@ -4229,8 +4262,8 @@
     else if (a === "lp-end") lpEnd("Run ended");
     else if (a === "lp-again") { if (LP) { const o = { mode: LP.mode, secs: LP.secs, source: LP.source, angle: LP.angle, rushKey: LP.rushKey, title: LP.title }; lpStart(o); } }
     else if (a === "lp-hub") { e.preventDefault(); if (LP) clearInterval(LP.timer); LP = null; renderPuzzles(); }
-    else if (a === "lp-analyse") { if (LP && LP.cur) { const p = LP.cur.p; openAnalysis({ fen: p.start.fen(), orient: p.side, note: `Puzzle position${p.rating ? " (rated " + p.rating + ")" : ""}. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } }
-    else if (a === "lp-look") { if (LP) { const x = LP.results.find((r) => r.p.id === el.dataset.id); if (x) { const p = x.p; openAnalysis({ fen: p.start.fen(), orient: p.side, note: `Rush puzzle. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } } }
+    else if (a === "lp-analyse") { if (LP && LP.cur) { const p = LP.cur.p; openAnalysis({ fen: p.start.fen(), sans: RVW.playLine(p.start, p.sol, 12).sans, ply: 0, orient: p.side, note: `Puzzle position${p.rating ? " (rated " + p.rating + ")" : ""}. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } }
+    else if (a === "lp-look") { if (LP) { const x = LP.results.find((r) => r.p.id === el.dataset.id); if (x) { const p = x.p; openAnalysis({ fen: p.start.fen(), sans: RVW.playLine(p.start, p.sol, 12).sans, ply: 0, orient: p.side, note: `Rush puzzle. Solution: ${E.numbered(RVW.playLine(p.start, p.sol, 12).sans, (p.start.fullmove - 1) * 2 + (p.start.white ? 0 : 1))}` }); } } }
     else if (a === "pz-kind") startPuzzles({ kind: el.dataset.k, anyOrder: el.dataset.k === "fame", size: el.dataset.k === "fame" ? 20 : 10 }, KIND[el.dataset.k].name);
     else if (a === "pz-theme") startPuzzles({ theme: el.dataset.t, anyOrder: true }, (RVW.THEMES[el.dataset.t] || { name: "Puzzles" }).name);
     else if (a === "pz-fame-one") startPuzzles({ ids: [el.dataset.id] }, "Hall of fame");
@@ -4249,15 +4282,23 @@
       if (!ms.length) { toast("Couldn't find a standard chess game in that text."); return; }
       openReview(ms[0]);
     }
-    else if (a === "rv-del") confirmBox("Delete this game review?", () => { REV.list = REV.list.filter((g) => g.id !== el.dataset.id); IDB.del && IDB.del("ev:" + el.dataset.id); saveReviews(); syncMistakes(); renderRvHub(); });
+    else if (a === "rv-del") confirmBox("Delete this game review?", () => { REV.list = REV.list.filter((g) => g.id !== el.dataset.id); IDB.del && IDB.del("ev:" + el.dataset.id); saveReviews(); syncMistakes(); renderRvHub(); }, "Delete the review");
     else if (a === "export") exportBackup();
-    else if (a === "reset") confirmBox("Erase all progress, streaks and imported courses?", () => { const keep = state.settings; state = DEFAULT(); state.settings = keep; touch(); rebuildCourses(); render(); toast("Progress erased"); });
+    else if (a === "reset") confirmBox("Erase all progress, streaks and imported courses?", () => { const keep = state.settings; state = DEFAULT(); state.settings = keep; touch(); rebuildCourses(); render(); toast("Progress erased"); }, "Erase everything");
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#keys-help").hidden) { $("#keys-help").hidden = true; return; }
+    const dlg = openDialog();
+    if (dlg && e.key === "Escape") { e.preventDefault(); if (dlg.id === "confirm") $("#confirm-no").click(); else hideKeys(); return; }
+    if (dlg && e.key === "Tab") {
+      const f = $$("button, a[href], input, select, textarea, [tabindex='0']", dlg).filter((x) => !x.disabled && x.offsetParent);
+      if (f.length) { const i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1 || i < 0) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
+      return;
+    }
+    if (dlg) return;
     if (e.key === "?" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); showKeys(); return; }
     if (route.startsWith("course-") && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.activeElement.closest(".board")) {
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); const L = byId.get(studyPos.c).lines[studyPos.l]; studyStep(L, clamp(studyPos.ply + (e.key === "ArrowRight" ? 1 : -1), 0, L.moves.length)); }
+      const d = NAV_KEYS[e.key];
+      if (d) { e.preventDefault(); const L = byId.get(studyPos.c).lines[studyPos.l]; studyStep(L, clamp(studyPos.ply + d, 0, L.moves.length)); }
     }
     if (route === "practice" && e.key === "Enter" && $("#next") && !$("#next").hidden && document.activeElement !== $("#next")) { e.preventDefault(); $("#next").click(); }
     if (route === "puzzles" && e.key === "Enter" && $("#pz-next") && !$("#pz-play").hidden && document.activeElement !== $("#pz-next")) { e.preventDefault(); nextPuzzle(); }
@@ -4277,11 +4318,24 @@
     }
   });
 
-  function confirmBox(text, yes) {
-    const d = $("#confirm"); $("#confirm-t").textContent = text; d.hidden = false;
-    $("#confirm-yes").onclick = () => { d.hidden = true; yes(); };
-    $("#confirm-no").onclick = () => { d.hidden = true; };
+  let dlgBack = null;
+  // back/forward buttons go grey at the ends of the line, like the board's own arrows
+  function syncSteppers() {
+    const set = (sel, at, max) => $$(sel).forEach((b) => { const d = +b.dataset.d, off = d < 0 ? at <= 0 : at >= max; if (b.disabled !== off) b.disabled = off; });
+    try {
+      if (route.startsWith("course-") && studyPos && byId.get(studyPos.c)) { const L = byId.get(studyPos.c).lines[studyPos.l]; if (L) set('[data-act="step"]', studyPos.ply, L.moves.length); }
+      if (route === "review" && RV && RV.rp && !RV.ex) set('[data-act="rv-step"]', RV.ply, RV.rp.moves.length);
+      if (route === "analysis" && AN && !AN.setup) set('[data-act="an-step"]', AN.ply, AN.moves.length);
+    } catch (e) { /* not ready yet */ }
   }
+  function confirmBox(text, yes, label) {
+    const d = $("#confirm"); $("#confirm-t").textContent = text; $("#confirm-yes").textContent = label || "Yes, go ahead"; dlgBack = document.activeElement; d.hidden = false;
+    const close = () => { d.hidden = true; if (dlgBack && dlgBack.isConnected && dlgBack.focus) dlgBack.focus({ preventScroll: true }); };
+    $("#confirm-yes").onclick = () => { close(); yes(); };
+    $("#confirm-no").onclick = close;
+    $("#confirm-no").focus();
+  }
+  const openDialog = () => ["#confirm", "#keys-help"].map((q) => $(q)).find((x) => x && !x.hidden);
 
   let DOWNLOADS = null;
   async function exportBackup() {
@@ -4334,9 +4388,10 @@
     $("#s-import").addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try {
-        const data = normalize(JSON.parse(await f.text()));
-        if (!data.cards) throw new Error("not a backup");
-        confirmBox("Replace your current progress with this backup?", () => { state = data; touch(); rebuildCourses(); render(); toast("Backup restored"); });
+        const raw = JSON.parse(await f.text());
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !(raw.cards && typeof raw.cards === "object") || !(raw.settings || raw.days || raw.enabled)) throw new Error("not a backup");
+        const data = normalize(raw), nc = Object.keys(data.cards).length, ne = Object.values(data.enabled || {}).filter(Boolean).length, np = (data.puz && data.puz.n) || 0;
+        confirmBox(`Replace your current progress with this backup? It has ${pl(nc, "move")} in practice, ${pl(ne, "course")} in daily practice and ${pl(np, "rated puzzle")}.`, () => { state = data; touch(); rebuildCourses(); render(); toast("Backup restored"); }, "Replace my progress");
       } catch (err) { toast("That file isn't an Opening Gym backup."); }
       e.target.value = "";
     });
@@ -4356,7 +4411,12 @@
         return;
       }
       const prog = $("#gm-prog"); prog.hidden = false; prog.value = 0;
-      const an = await analyzeGames(trimmed, $("#gm-user").value, (p) => (prog.value = p));
+      // new games join the ones already kept for the same username (duplicates are dropped)
+      const who = ($("#gm-user").value || "").trim().toLowerCase();
+      let prev = null; try { prev = await IDB.get("pgn"); } catch (e) { /* none kept */ }
+      const before = lastAnalysis && lastAnalysis.an.user === who ? lastAnalysis.an.games.length : 0;
+      const merged = who && prev && prev.text && (prev.user || "").toLowerCase() === who && prev.text !== trimmed ? trimmed + "\n\n" + prev.text : trimmed;
+      const an = await analyzeGames(merged, $("#gm-user").value, (p) => (prog.value = p));
       prog.hidden = true;
       if (!an.games.length) {
         $("#gm-out").innerHTML = `<p class="empty">No finished standard games for "${esc(an.user || "?")}" in that file. ${an.names.length ? "Names found: " + an.names.map(([n, c]) => `${esc(n)} (${c})`).join(", ") + ". Type yours in the username box." : ""}</p>`;
@@ -4364,7 +4424,8 @@
       }
       $("#gm-user").value = an.user;
       lastAnalysis = { an, rep: buildReport(an) };
-      if (trimmed.length < 30000000) IDB.set("pgn", { user: an.user, text: trimmed });
+      if (merged.length < 30000000) IDB.set("pgn", { user: an.user, text: merged });
+      if (before && an.games.length >= before) toast(an.games.length > before ? `Added ${pl(an.games.length - before, "game")}: ${an.games.length} in all.` : `No new games: all ${an.games.length} were already here.`);
       const more = $("#gm-more"); if (more) more.open = false;
       if ($("#gm-paste").value.trim() === trimmed) $("#gm-paste").value = "";
       renderGames();
