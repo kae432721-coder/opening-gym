@@ -168,8 +168,65 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
   #progress .kpi{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 14px}
   @media(max-width:900px){.homegrid{grid-template-columns:minmax(0,1fr)}}
   @media(max-width:520px){.todo li{grid-template-columns:minmax(0,1fr) auto}.todo .ti{display:none}}
+  /* HOME: an intro, then the four parts of the app one step at a time, then today's list.
+     Hero type and pastel step cards follow a calm, document-like style; the headline blurs in word by word and the
+     steps fade up as they scroll into view (ideas from React Bits BlurText / AnimatedContent, timings from interfaces.dev). */
+  .intro{position:relative;isolation:isolate;overflow:clip;padding:clamp(18px,4vw,44px) 0 clamp(20px,3vw,34px);margin:0 0 6px}
+  .intro-bg{position:absolute;z-index:-1;inset:0 0 0 28%;pointer-events:none;opacity:.9;
+    background-image:conic-gradient(var(--sqc) 25%,transparent 0 50%,var(--sqc) 0 75%,transparent 0);background-size:64px 64px;
+    -webkit-mask-image:radial-gradient(ellipse 70% 80% at 75% 45%,#000 10%,transparent 72%);mask-image:radial-gradient(ellipse 70% 80% at 75% 45%,#000 10%,transparent 72%)}
+  :root{--sqc:color-mix(in srgb,var(--green) 9%,transparent)}
+  @media(prefers-reduced-motion:no-preference){:root:not([data-motion=off]) .intro-bg{animation:board-drift 48s linear infinite}}
+  @keyframes board-drift{to{background-position:128px 64px}}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 18px;padding:4px 12px 4px 6px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:13.5px;color:var(--mute);box-shadow:var(--sh1)}
+  .eyebrow #t-hello{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--ink)}
+  .eyebrow #t-hello::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+  .eyebrow #t-sub:empty{display:none}.eyebrow #t-sub::before{content:"·";margin-right:8px}
+  .intro-h{font-size:clamp(32px,5.2vw,54px);line-height:1.06;letter-spacing:-.035em;font-weight:700;max-width:15em;margin:0 0 16px}
+  .intro-h .w{display:inline-block}
+  .intro-p{font-size:clamp(16px,1.7vw,19px);line-height:1.55;color:var(--mute);max-width:36em;margin:0 0 22px}
+  .intro-cta{margin:0;gap:10px}.intro-cta .btn{min-height:46px;font-size:16px;padding-inline:20px}
+  @media(prefers-reduced-motion:no-preference){
+    :root:not([data-motion=off]) .intro.play .eyebrow{animation:ds-rise .6s var(--ease) backwards}
+    :root:not([data-motion=off]) .intro.play .intro-h .w{animation:ds-word .8s var(--ease) backwards;animation-delay:calc(120ms + var(--i) * 70ms)}
+    :root:not([data-motion=off]) .intro.play .intro-p{animation:ds-word .8s var(--ease) backwards;animation-delay:calc(220ms + var(--n) * 70ms)}
+    :root:not([data-motion=off]) .intro.play .intro-cta{animation:ds-word .8s var(--ease) backwards;animation-delay:calc(320ms + var(--n) * 70ms)}
+  }
+  @keyframes ds-word{from{opacity:0;translate:0 8px;filter:blur(8px)}}
+  /* the tour */
+  .tour{margin:0 0 22px}
+  .tour-head{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;margin:0 0 12px}.tour-head h2{font-size:clamp(20px,2.2vw,24px);margin:0}.tour-head .lnk{margin-left:auto;color:var(--mute)}
+  .steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;counter-reset:st}
+  .steps li{position:relative;display:flex;flex-direction:column;gap:8px;padding:18px 18px 16px;border-radius:var(--r-lg);background-color:var(--tint);border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+  .steps .st-top{display:flex;align-items:center;gap:10px}
+  .steps .st-n{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--panel);color:var(--ink-strong);font-weight:700;font-size:14px;box-shadow:var(--sh1);font-variant-numeric:tabular-nums}
+  .steps li.done .st-n{background:var(--ok);color:#fff}
+  .steps h3{font-size:17px;margin:0;letter-spacing:-.01em}
+  .steps p{margin:0;font-size:14.5px;line-height:1.5;color:color-mix(in srgb,var(--ink) 82%,transparent)}
+  .steps .row{margin:auto 0 0;padding-top:6px;align-items:center}
+  .steps .st-done{font-size:13px;font-weight:600;color:var(--ok)}
+  .steps .t-mint{--tint:light-dark(#e2f4e7,#1f2823)}.steps .t-sky{--tint:light-dark(#e2eefa,#1e242b)}.steps .t-peach{--tint:light-dark(#fdebdc,#2a2420)}.steps .t-lav{--tint:light-dark(#ebe5f6,#24212c)}
+  .steps.rv li{opacity:0;translate:0 14px;filter:blur(6px)}
+  .steps.rv li.in{opacity:1;translate:none;filter:none;transition:opacity .7s var(--ease),translate .7s var(--ease),filter .7s var(--ease);transition-delay:calc(var(--i) * 140ms)}
+  .tour-show{margin:-4px 0 16px}
+  /* today: small marks instead of big icon tiles */
+  .todo li{grid-template-columns:30px minmax(0,1fr) auto;gap:2px 12px;padding:11px 0}
+  .todo .ti{width:30px;height:30px;border-radius:8px}.todo .ti .pc{inset:4px}
+  .todo b{font-size:15.5px;font-weight:600}.todo small{font-size:13.5px;line-height:1.45;display:block}
+  @media(max-width:520px){.todo li{grid-template-columns:minmax(0,1fr) auto}.intro-cta .btn{flex:1 1 auto}.eyebrow{border-radius:var(--r-lg);font-size:12.5px}}
   </style>
-  <div class="pagehead"><h2 id="t-hello">Your chess training</h2><p id="t-sub">Openings, your own games and puzzles in one place.</p></div>
+  <div class="intro" id="t-intro">
+    <div class="intro-bg" aria-hidden="true"></div>
+    <p class="eyebrow"><span id="t-hello">Welcome to Opening Gym</span><span id="t-sub"></span></p>
+    <h1 class="intro-h" id="t-h1">Learn your openings. Learn from your own games.</h1>
+    <p class="intro-p">Opening Gym is a free chess coach that runs in your browser. Learn openings move by move, let Stockfish check every move you played, and turn your mistakes into puzzles.</p>
+    <div class="row intro-cta" id="t-cta"></div>
+  </div>
+  <section class="tour" id="t-tour" aria-labelledby="t-tour-h">
+    <div class="tour-head"><h2 id="t-tour-h">How it works</h2><span class="small" id="t-tour-n"></span><button class="lnk small" data-act="tour-hide">Hide</button></div>
+    <ol class="steps" id="t-steps"></ol>
+  </section>
+  <p class="tour-show" id="t-tour-show" hidden><button class="lnk small" data-act="tour-show">Show how Opening Gym works</button></p>
   <div class="homegrid">
     <div class="panel"><h3>Today</h3><ul class="todo" id="t-todo"></ul></div>
     <div class="panel" id="progress"><h3>Your progress</h3>
@@ -183,13 +240,6 @@ body[data-board=green]{--lt:#ebe4cf;--dk:#5f8f6f}body[data-board=walnut]{--lt:#e
       </details>
     </div>
   </div>
-  <div class="panel"><h3>What you can do here</h3><p class="small">Everything lives in one of these four places (Settings is the gear at the top).</p>
-    <div class="guide">
-      <div class="gcard"><h4>Openings</h4><ul><li>Ready-made courses, or build one for any opening from the Lichess opening database</li><li>Openings recommended for your games and your rating</li><li>Spaced-repetition practice, line drills, daily quiz</li></ul><a class="btn ghost sm" href="#courses">Go to Openings</a></div>
-      <div class="gcard"><h4>My games</h4><ul><li>Get your Chess.com or Lichess games by username</li><li>Stockfish checks every move: accuracy, blunders, brilliant moves</li><li>Your style, results, mistakes and opening tree</li></ul><a class="btn ghost sm" href="#games">Go to My games</a></div>
-      <div class="gcard"><h4>Puzzles</h4><ul><li>Rated puzzles from Lichess, sorted by theme</li><li>Puzzle Rush: 3 minutes, 5 minutes, survival</li><li>Your own blunders and missed wins as puzzles</li></ul><a class="btn ghost sm" href="#puzzles">Go to Puzzles</a></div>
-      <div class="gcard"><h4>Analysis</h4><ul><li>Move pieces freely; engine lines, evaluation bar and threats</li><li>Play Stockfish at 10 levels, then review the game</li><li>Load any FEN or PGN</li></ul><a class="btn ghost sm" href="#analysis">Go to Analysis</a></div>
-    </div></div>
 </section>
 
 <!-- COURSES -->
@@ -438,6 +488,11 @@ progress{width:100%;height:10px}
       .ptr .l{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ptr b{text-align:right;font-variant-numeric:tabular-nums}.ptr small{text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
       .ptr .bar{position:relative;overflow:visible}.ptr .bar i{border-radius:4px}.ptr .bar em{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--ink);opacity:.5;border-radius:1px}
       .ptr li.few{opacity:.5}
+      .ptr li{grid-template-columns:minmax(96px,9.5em) minmax(60px,1fr) 3.2em 3.2em 2.8em}
+      .ptr li.ptr-h{padding:0 0 6px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line)}.ptr li.ptr-h b,.ptr li.ptr-h small{font-weight:600;font-size:12px;color:var(--mute)}.ptr li.ptr-h span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .ptr b.wr{font-weight:500;color:var(--mute)}
+      .pt-pill{display:inline-block;padding:1px 8px;border-radius:var(--r-sm);background:var(--soft);color:var(--ink);font-weight:600;font-size:13px;margin-right:2px}
+      .pt-help{font-size:13.5px;line-height:1.5;color:var(--mute);background:var(--soft);border-radius:var(--r-md);padding:10px 12px;margin:10px 0 0}.pt-help b{color:var(--ink)}
       #pt-cap{margin:10px 0 0}
       .cc{position:relative}.cc-plot{position:relative;height:150px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
       .cc-c{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;outline:none;border-radius:4px}
@@ -446,11 +501,12 @@ progress{width:100%;height:10px}
       .cc-c:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
       .cc-base{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--ink);opacity:.45;pointer-events:none}
       .cc-x{display:flex;gap:2px;margin-top:4px}.cc-x span{flex:1;font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:visible}
-      @media(max-width:480px){.ptr li{grid-template-columns:minmax(84px,7.5em) minmax(50px,1fr) 2.7em 2.2em;gap:8px;font-size:14px}
+      @media(max-width:480px){.ptr li{grid-template-columns:minmax(72px,6.5em) minmax(36px,1fr) 2.7em 2.7em 2.2em;gap:7px;font-size:14px}.ptr .l{white-space:normal;line-height:1.25}.ptr li.ptr-h span{visibility:hidden}
         #pt-views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}#pt-views button{flex:none;min-height:36px;padding:5px 12px}}
       </style>
       <div class="pt-head"><h3>When you play best</h3><select id="pt-speed" aria-label="Time control" hidden></select></div>
       <p class="small" id="pt-sum"></p>
+      <p class="pt-help" id="pt-help"></p>
       <p class="empty" id="pt-few" hidden>Patterns need at least 20 games at this time control.</p>
       <div id="pt-body">
         <div id="pt-kpi"></div>
@@ -1020,11 +1076,11 @@ input[type=file]{max-width:100%}
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div role="alertdialog" aria-modal="true" aria-labelledby="confirm-t"><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes, go ahead</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261209b"></script>
-<script src="names.js?v=20261209b"></script>
-<script src="courses.js?v=20261209b"></script>
-<script src="gambits.js?v=20261209b"></script>
-<script src="review.js?v=20261209b"></script>
-<script src="app.js?v=20261209b"></script>
+<script src="engine.js?v=20261209c"></script>
+<script src="names.js?v=20261209c"></script>
+<script src="courses.js?v=20261209c"></script>
+<script src="gambits.js?v=20261209c"></script>
+<script src="review.js?v=20261209c"></script>
+<script src="app.js?v=20261209c"></script>
 </body>
 </html>

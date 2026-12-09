@@ -42,7 +42,7 @@
   let spotEl = null, spotRaf = 0, spotXY = null;
   document.addEventListener("pointermove", (e) => {
     if (e.pointerType !== "mouse") return;
-    const c = e.target.closest && e.target.closest(".grid>.card, .rec>.card, .gcard, .kpi>div"); if (!c) return;
+    const c = e.target.closest && e.target.closest(".grid>.card, .rec>.card, .gcard, .kpi>div, .steps>li"); if (!c) return;
     spotEl = c; spotXY = [e.clientX, e.clientY];
     if (!spotRaf) spotRaf = requestAnimationFrame(() => { spotRaf = 0; const r = spotEl.getBoundingClientRect(); spotEl.style.setProperty("--mx", (spotXY[0] - r.left).toFixed(0) + "px"); spotEl.style.setProperty("--my", (spotXY[1] - r.top).toFixed(0) + "px"); });
   }, { passive: true });
@@ -781,6 +781,7 @@
     p.exp += g.r && g.or ? expected(g.r, g.or) : 0.5;
   }
   const score = (p) => p.n ? 100 * p.pts / p.n : 0;
+  const winRate = (p) => p.n ? 100 * p.w / p.n : 0;
   const vsRating = (p) => p.n ? 100 * (p.pts - p.exp) / p.n : 0;
 
   function analyzeGames(text, wanted, progress) {
@@ -1661,26 +1662,26 @@
     out.sort((a, b) => b.z - a.z);
     const seen = new Set(), pick = [];
     for (const f of out) { const key = f.kind + (f.d > 0 ? "+" : "-"); if (seen.has(key)) continue; seen.add(key); pick.push(f); if (pick.length >= 6) break; }
-    const pts = (d) => `${Math.abs(d).toFixed(0)} point${Math.round(Math.abs(d)) === 1 ? "" : "s"} ${d > 0 ? "above" : "below"} your usual`;
+    const pts = (d) => `${Math.abs(d).toFixed(0)} point${Math.round(Math.abs(d)) === 1 ? "" : "s"} ${d > 0 ? "above" : "below"} your usual ${base.toFixed(0)}%`;
     return pick.map((f) => {
-      const n = pl(f.r.p.n, "game"), sc = `${f.s.toFixed(0)}%`;
+      const n = pl(f.r.p.n, "game"), sc = `${f.s.toFixed(0)}% (won ${f.r.p.w} of ${f.r.p.n})`;
       switch (f.kind) {
-        case "time": return { up: f.d > 0, t: `Games you start between ${f.r.label.replace("–", " and ")}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /^0[0-5]/.test(f.r.label) ? " Late-night games cost you." : ""}` };
-        case "day": return { up: f.d > 0, t: `${f.r.label}s: you score ${sc}, ${pts(f.d)} (${n}).` };
-        case "session": return { up: f.d > 0, t: `${{ "1st game": "The first game of a session", "2nd game": "The second game of a session", "3rd game": "The third game of a session", "4th or 5th": "The 4th or 5th game of a session", "6th or later": "The 6th game of a session and later" }[f.r.label]}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /later|4th/.test(f.r.label) ? " Long sessions wear you down: stop after a few games." : f.d < 0 && /1st/.test(f.r.label) ? " You start cold: a few puzzles first may help." : ""}` };
-        case "after": return { up: f.d > 0, t: `${{ "After 2+ wins": "After two or more wins in a row", "After 2+ losses": "After two or more losses in a row" }[f.r.label] || f.r.label}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /loss/.test(f.r.label) ? " Take a short break after a loss." : ""}` };
+        case "time": return { up: f.d > 0, t: `Games you start between ${f.r.label.replace("–", " and ")}: you score ${sc}, ${pts(f.d)}.${f.d < 0 && /^0[0-5]/.test(f.r.label) ? " Late-night games cost you." : ""}` };
+        case "day": return { up: f.d > 0, t: `${f.r.label}s: you score ${sc}, ${pts(f.d)}.` };
+        case "session": return { up: f.d > 0, t: `${{ "1st game": "The first game of a session", "2nd game": "The second game of a session", "3rd game": "The third game of a session", "4th or 5th": "The 4th or 5th game of a session", "6th or later": "The 6th game of a session and later" }[f.r.label]}: you score ${sc}, ${pts(f.d)}.${f.d < 0 && /later|4th/.test(f.r.label) ? " Long sessions wear you down: stop after a few games." : f.d < 0 && /1st/.test(f.r.label) ? " You start cold: a few puzzles first may help." : ""}` };
+        case "after": return { up: f.d > 0, t: `${{ "After 2+ wins": "After two or more wins in a row", "After 2+ losses": "After two or more losses in a row" }[f.r.label] || f.r.label}: you score ${sc}, ${pts(f.d)}.${f.d < 0 && /loss/.test(f.r.label) ? " Take a short break after a loss." : ""}` };
         case "opp": return { up: f.d > 0, t: `Against opponents rated ${f.r.label}: you score ${Math.abs(f.d).toFixed(0)} points per 100 games ${f.d > 0 ? "more" : "less"} than the ratings predict (${n}).` };
-        default: return { up: f.d > 0, t: `${f.r.label.replace(/^./, (c) => c.toUpperCase())}: you score ${sc}, ${pts(f.d)} (${n}).${f.d < 0 && /60/.test(f.r.label) ? " Endgame practice would pay off." : ""}` };
+        default: return { up: f.d > 0, t: `${f.r.label.replace(/^./, (c) => c.toUpperCase())}: you score ${sc}, ${pts(f.d)}.${f.d < 0 && /60/.test(f.r.label) ? " Endgame practice would pay off." : ""}` };
       }
     });
   }
   // one compact row per group: name, score bar (the tick is your usual score, or what the ratings predicted), score, games
   function ptRows(rows, base, byRating) {
     const avg = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
-    return `<ul class="ptr">${rows.filter((r) => r.p.n).map((r) => {
+    return `<ul class="ptr"><li class="ptr-h" aria-hidden="true"><span></span><span>${byRating ? "Score (tick: what the ratings predicted)" : "Score (tick: your usual)"}</span><b>Score</b><b>Won</b><small>Games</small></li>${rows.filter((r) => r.p.n).map((r) => {
       const sc = score(r.p), few = r.p.n < 5, mark = byRating && r.p.exp ? 100 * r.p.exp / r.p.n : base, vr = vsRating(r.p);
       const tip = `Won ${r.p.w}, drew ${r.p.d}, lost ${r.p.l}${r.p.exp ? `; ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${r.acc.length >= 3 ? `; ${avg(r.acc).toFixed(0)}% accuracy` : ""}`;
-      return `<li class="${few ? "few" : ""}${sc < mark - 2 ? " below" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><small>${r.p.n}</small></li>`;
+      return `<li class="${few ? "few" : ""}${sc < mark - 2 ? " below" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><b class="wr">${winRate(r.p).toFixed(0)}%</b><small>${r.p.n}</small></li>`;
     }).join("")}</ul>`;
   }
   function colChart(el, rows, base) {
@@ -1692,9 +1693,9 @@
     const show = (c) => {
       const r = rows[+c.dataset.h];
       tip.textContent = "";
-      const b = document.createElement("b"); b.textContent = r.p.n ? `${score(r.p).toFixed(0)}%` : "No games";
+      const b = document.createElement("b"); b.textContent = r.p.n ? `Score ${score(r.p).toFixed(0)}%` : "No games";
       const s1 = document.createElement("span"); s1.textContent = r.label;
-      const s2 = document.createElement("span"); s2.textContent = r.p.n ? `${pl(r.p.n, "game")}${r.p.n < 5 ? ", too few to tell" : ""}` : "";
+      const s2 = document.createElement("span"); s2.textContent = r.p.n ? `won ${winRate(r.p).toFixed(0)}% of ${pl(r.p.n, "game")}${r.p.n < 5 ? ", too few to tell" : ""}` : "";
       tip.append(b, s1, s2); tip.hidden = false;
       const pr = plot.getBoundingClientRect(), cr = c.getBoundingClientRect();
       tip.style.left = clamp(cr.left - pr.left + cr.width / 2 - tip.offsetWidth / 2, 0, Math.max(0, pr.width - tip.offsetWidth)) + "px"; tip.style.top = "-8px"; tip.style.transform = "translateY(-100%)";
@@ -1711,7 +1712,9 @@
     $("#pt-speed").innerHTML = speeds.length > 1 ? ["all"].concat(speeds).map((sp) => `<option value="${esc(sp)}"${PT.speed === sp ? " selected" : ""}>${sp === "all" ? "All time controls" : esc(cap(sp))}</option>`).join("") : "";
     $("#pt-speed").hidden = speeds.length < 2;
     const P = patternsOf(games), base = score(P.all);
-    $("#pt-sum").textContent = `${pl(P.sel.length, "game")}, you score ${base.toFixed(0)}% (a win counts 1, a draw half).${P.timed ? ` Times are in your time zone${TZ ? ", " + TZ : ""}.` : " These games have no start times, so time of day and sessions can't be shown."}`;
+    const A = P.all;
+    $("#pt-sum").innerHTML = `<b>${pl(P.sel.length, "game")}</b>: you won ${A.w}, drew ${A.d} and lost ${A.l}. <span class="pt-pill">Score ${base.toFixed(0)}%</span> <span class="pt-pill">Won ${winRate(A).toFixed(0)}%</span>${P.timed ? ` Times are in your time zone${TZ ? ", " + esc(TZ) : ""}.` : " These games have no start times, so time of day and sessions can't be shown."}`;
+    $("#pt-help").innerHTML = `<b>How to read the numbers.</b> <b>Score</b> is points per 100 games: a win is 1 point, a draw half a point, a loss 0. Your usual score is ${base.toFixed(0)}%, so you collect about ${base.toFixed(0)} points from every 100 games. <b>Won</b> is simply the share of games you won (draws not counted). <b>Points above or below your usual</b> compares two scores: a group scoring ${Math.max(0, base - 10).toFixed(0)}% is 10 points below your usual ${base.toFixed(0)}%.`;
     const tooFew = P.sel.length < 20;
     $("#pt-body").hidden = tooFew; $("#pt-few").hidden = !tooFew;
     if (tooFew) return;
@@ -1720,9 +1723,9 @@
     const best = (rows) => rows.filter((r) => r.p.n >= minN).sort((a, b) => score(b.p) - score(a.p))[0];
     const bt = best(P.blocks), bd = best(P.days), aL = P.after[3], avgS = P.sessions.length ? P.sessions.reduce((a, b) => a + b, 0) / P.sessions.length : 0;
     $("#pt-kpi").innerHTML = [
-      bt ? `<div><span>Best time</span><b>${esc(bt.label)}</b><small>${score(bt.p).toFixed(0)}% in ${pl(bt.p.n, "game")}</small></div>` : "",
-      bd ? `<div><span>Best day</span><b>${esc(bd.label)}</b><small>${score(bd.p).toFixed(0)}% in ${pl(bd.p.n, "game")}</small></div>` : "",
-      aL && aL.p.n >= 5 ? `<div><span>After a loss</span><b>${score(aL.p).toFixed(0)}%</b><small>usually ${base.toFixed(0)}%</small></div>` : "",
+      bt ? `<div><span>Best time</span><b>${esc(bt.label)}</b><small>score ${score(bt.p).toFixed(0)}%, won ${winRate(bt.p).toFixed(0)}% of ${bt.p.n}</small></div>` : "",
+      bd ? `<div><span>Best day</span><b>${esc(bd.label)}</b><small>score ${score(bd.p).toFixed(0)}%, won ${winRate(bd.p).toFixed(0)}% of ${bd.p.n}</small></div>` : "",
+      aL && aL.p.n >= 5 ? `<div><span>After a loss</span><b>${score(aL.p).toFixed(0)}% score</b><small>usually ${base.toFixed(0)}%; won ${winRate(aL.p).toFixed(0)}% of ${aL.p.n}</small></div>` : "",
       P.timed ? `<div><span>Per session</span><b>${avgS.toFixed(1)} games</b><small>${pl(P.sessions.length, "session")}</small></div>` : ""].join("");
     const F = findingsOf(P).slice(0, 4);
     $("#pt-find").innerHTML = F.length ? F.map((f) => `<li class="${f.up ? "up" : "down"}"><i aria-hidden="true">${f.up ? "▲" : "▼"}</i><span>${esc(f.t)}</span></li>`).join("")
@@ -1738,11 +1741,11 @@
       if (val(hi) - val(lo) < 8) return `No real difference: every group is within ${Math.max(1, Math.round(val(hi) - val(lo)))} points of the others.`;
       return `Best: <b>${esc(hi.label)}</b> (${fmt(hi)}). Worst: <b>${esc(lo.label)}</b> (${fmt(lo)}).`;
     };
-    const pct = (r) => `${score(r.p).toFixed(0)}%, ${pl(r.p.n, "game")}`;
+    const pct = (r) => `score ${score(r.p).toFixed(0)}%, won ${winRate(r.p).toFixed(0)}% of ${pl(r.p.n, "game")}`;
     const note = { day: "", session: "A session is a run of games with breaks of 30 minutes or less.", after: "Your previous game in the same session.", length: "", opp: "Rating gap: your opponent's rating minus yours. The tick on each bar is what the ratings predicted." }[PT.view] || "";
     if (PT.view === "hour") {
       colChart(el, P.hours, base);
-      cap2.innerHTML = `Each column is the hour you start a game; the line is your usual score. Pale columns have under 5 games. ${extremes(P.blocks, (r) => score(r.p), pct).replace("Best:", "Best 3 hours:").replace("Worst:", "Worst 3 hours:")}`;
+      cap2.innerHTML = `Each column is your score for games started in that hour; the line is your usual score (${base.toFixed(0)}%). Pale columns have under 5 games. ${extremes(P.blocks, (r) => score(r.p), pct).replace("Best:", "Best 3 hours:").replace("Worst:", "Worst 3 hours:")}`;
     } else if (PT.view === "rating") {
       const rsp = PT.speed !== "all" ? PT.speed : speeds[0];
       const rg = games.filter((g) => g.speed === rsp && g.r).map((g) => ({ g, t: whenOf(g) })).sort((a, b) => (a.t && b.t ? a.t - b.t : (a.g.date + a.g.time).localeCompare(b.g.date + b.g.time)));
@@ -1756,10 +1759,10 @@
       const rows = P[{ day: "days" }[PT.view] || PT.view], byR = PT.view === "opp";
       el.innerHTML = ptRows(rows, base, byR);
       const ex = byR ? extremes(rows, (r) => vsRating(r.p), (r) => `${vsRating(r.p) >= 0 ? "+" : "−"}${Math.abs(vsRating(r.p)).toFixed(0)} vs the prediction`) : extremes(rows, (r) => score(r.p), pct);
-      cap2.innerHTML = `${esc(note)} ${byR ? "" : "The tick is your usual score; the number on the right is games."} ${ex}`.trim();
+      cap2.innerHTML = `${esc(note)} ${byR ? "" : `The tick on each bar is your usual score (${base.toFixed(0)}%).`} ${ex}`.trim();
     }
     // everything as tables
-    const tbl = (title, rows) => rows.some((r) => r.p.n) ? `<h4>${esc(title)}</h4><table><thead><tr><th>Group</th><th>Games</th><th>Won</th><th>Drawn</th><th>Lost</th><th>Score</th><th>vs rating</th><th>Accuracy</th></tr></thead><tbody>${rows.filter((r) => r.p.n).map((r) => `<tr><td>${esc(r.label)}</td><td>${r.p.n}</td><td>${r.p.w}</td><td>${r.p.d}</td><td>${r.p.l}</td><td>${score(r.p).toFixed(0)}%</td><td>${r.p.exp ? (vsRating(r.p) >= 0 ? "+" : "−") + Math.abs(vsRating(r.p)).toFixed(0) : "-"}</td><td>${r.acc.length ? (r.acc.reduce((a, b) => a + b, 0) / r.acc.length).toFixed(0) + "%" : "-"}</td></tr>`).join("")}</tbody></table>` : "";
+    const tbl = (title, rows) => rows.some((r) => r.p.n) ? `<h4>${esc(title)}</h4><table><thead><tr><th>Group</th><th>Games</th><th>Won</th><th>Drawn</th><th>Lost</th><th>Won %</th><th>Score</th><th>vs rating</th><th>Accuracy</th></tr></thead><tbody>${rows.filter((r) => r.p.n).map((r) => `<tr><td>${esc(r.label)}</td><td>${r.p.n}</td><td>${r.p.w}</td><td>${r.p.d}</td><td>${r.p.l}</td><td>${winRate(r.p).toFixed(0)}%</td><td>${score(r.p).toFixed(0)}%</td><td>${r.p.exp ? (vsRating(r.p) >= 0 ? "+" : "−") + Math.abs(vsRating(r.p)).toFixed(0) : "-"}</td><td>${r.acc.length ? (r.acc.reduce((a, b) => a + b, 0) / r.acc.length).toFixed(0) + "%" : "-"}</td></tr>`).join("")}</tbody></table>` : "";
     const endT = (m, verb) => { const tot = [...m.values()].reduce((a, b) => a + b, 0); return tot ? `<h4>How your ${verb} end</h4><table><tbody>${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc({ checkmate: "Checkmate", resignation: "Resignation", time: "On time", abandoned: "Abandoned", other: "Other" }[k] || cap(k))}</td><td>${v}</td><td>${(100 * v / tot).toFixed(0)}%</td></tr>`).join("")}</tbody></table>` : ""; };
     $("#pt-tables").innerHTML = tbl("Hour of day", P.hours) + tbl("Day of the week", P.days) + tbl("Game in a session", P.session) + tbl("After your last game", P.after) + tbl("Opponent's rating", P.opp) + tbl("Game length", P.length) + tbl("Colour", P.color) + endT(P.ends.W, "wins") + endT(P.ends.L, "losses");
   }
@@ -3163,11 +3166,62 @@
     $("#streak").textContent = streak();
   }
 
+  /* ---- Home intro: one clear next step, then the app in four steps */
+  let introPlayed = false, tourSeen = false, tourIO = null;
+  function renderIntro(todo, nCourses) {
+    const box = $("#t-intro"); if (!box) return;
+    const h = $("#t-h1");
+    if (h && !h.dataset.split) {   // split the headline into words once, for the blur-in
+      const words = h.textContent.trim().split(/\s+/);
+      h.innerHTML = words.map((w, i) => `<span class="w" style="--i:${i}">${esc(w)}</span>${/[.!?]$/.test(w) && i < words.length - 1 ? "<br>" : ""}`).join(" ");
+      h.dataset.split = "1"; box.style.setProperty("--n", words.length);
+    }
+    if (!introPlayed && motionOK()) { introPlayed = true; box.classList.add("play"); setTimeout(() => box.classList.remove("play"), 2600); }
+    else introPlayed = true;
+    // the one thing to do next
+    const left = lastAnalysis ? unreviewed().length : 0;
+    const main = !nCourses ? `<a class="btn" href="#courses">Choose your openings</a>`
+      : todo ? `<button class="btn" data-act="daily">Practise ${pl(todo, "move")}</button>`
+      : !lastAnalysis ? `<a class="btn" href="#games">Bring your games</a>`
+      : left ? `<button class="btn" data-act="all-go">Analyse ${pl(left, "game")}</button>`
+      : `<a class="btn" href="#puzzles">Solve puzzles</a>`;
+    const second = state.settings.tour !== false ? `<a class="btn ghost" href="#today" data-act="tour-go">How it works</a>` : `<a class="btn ghost" href="#analysis">Analysis board</a>`;
+    $("#t-cta").innerHTML = main + second;
+    renderTour();
+  }
+  const TOUR = [
+    { tint: "t-mint", t: "Learn your openings", d: "Pick a course for White and one for Black, or search any opening and a course is built from the Lichess database. Each move comes back just before you'd forget it.", href: "#courses", go: "Browse openings", done: () => enabledCourses().length > 0 },
+    { tint: "t-sky", t: "Bring your games", d: "Type your Chess.com or Lichess username. Stockfish checks every move (accuracy, blunders, brilliant moves) and shows when and how you play best.", href: "#games", go: "Get my games", done: () => !!lastAnalysis },
+    { tint: "t-peach", t: "Train on your mistakes", d: "Your blunders and missed wins come back as puzzles, next to rated Lichess puzzles, themes and Puzzle Rush.", href: "#puzzles", go: "Solve puzzles", done: () => (state.puz.n || 0) > 0 || allPuzzles().some((x) => (state.puz.it[x.id] || {}).n) },
+    { tint: "t-lav", t: "Explore any position", d: "An analysis board with Stockfish lines and threats. Paste a FEN or PGN, or play the computer at ten levels and review the game.", href: "#analysis", go: "Open the board", done: () => false },
+  ];
+  function renderTour() {
+    const on = state.settings.tour !== false, sec = $("#t-tour"), show = $("#t-tour-show");
+    if (!sec) return;
+    sec.hidden = !on; if (show) show.hidden = on;
+    if (!on) return;
+    const st = TOUR.map((x) => x.done()), next = st.findIndex((d, i) => !d && i < 3);
+    $("#t-tour-n").textContent = st.slice(0, 3).every(Boolean) ? "You've done the first three. Nice." : `${st.filter(Boolean).length} of 3 done`;
+    const list = $("#t-steps"), anim = motionOK() && !tourSeen;
+    list.classList.toggle("rv", anim);
+    list.innerHTML = TOUR.map((x, i) => `<li class="${x.tint}${st[i] ? " done" : ""}${!anim ? " in" : ""}" style="--i:${i}"><div class="st-top"><span class="st-n" aria-hidden="true">${st[i] ? "&#10003;" : i + 1}</span><h3>${esc(x.t)}</h3></div><p>${esc(x.d)}</p><div class="row">${st[i] ? `<span class="st-done">Done</span><a class="btn ghost sm" href="${x.href}">Open</a>` : `<a class="btn ${i === next ? "" : "ghost "}sm" href="${x.href}">${esc(x.go)}</a>`}</div></li>`).join("");
+    if (!anim) return;
+    if (!("IntersectionObserver" in window)) { tourSeen = true; $$("li", list).forEach((li) => li.classList.add("in")); return; }
+    if (tourIO) tourIO.disconnect();
+    tourIO = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      tourSeen = true; tourIO.disconnect();
+      $$("#t-steps li").forEach((li) => li.classList.add("in"));
+    }, { threshold: 0.15 });
+    tourIO.observe(list);
+  }
   function renderToday() {
     const due = dueIds().length, fresh = Math.min(newLeft(), newIds(null, 999).length), d = dayRec(), en = enabledCourses();
     const hr = new Date().getHours();
-    $("#t-hello").textContent = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + (lastAnalysis ? ", " + lastAnalysis.an.user : "");
-    $("#t-sub").textContent = `${streak()} day streak - ${d.done} of ${state.settings.goal} moves practised today.`;
+    const fresh0 = !en.length && !lastAnalysis && !(state.puz.n > 0);
+    $("#t-hello").textContent = fresh0 ? "Welcome to Opening Gym" : (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + (lastAnalysis ? ", " + lastAnalysis.an.user : "");
+    $("#t-sub").textContent = fresh0 ? "free, no sign-up" : `${streak()} day streak · ${d.done}/${state.settings.goal} moves today`;
+    renderIntro(due + fresh, en.length);
     const row = (pc, title, text, act, done) => `<li class="${done ? "done" : ""}"><span class="ti" aria-hidden="true">${pcHtml(pc)}</span><div><b>${title}</b><small>${text}</small></div>${act}</li>`;
     const items = [];
     // 1. opening practice
@@ -4129,6 +4183,9 @@
     if (a === "daily") startDaily();
     else if (a === "more-new") { const ids = newIds(null, 5); if (ids.length) startSession("daily", ids, "Extra new moves"); }
     else if (a === "skip") { const m = $("main"); m.tabIndex = -1; m.focus(); }
+    else if (a === "tour-hide") { state.settings.tour = false; touch(); renderToday(); }
+    else if (a === "tour-show") { state.settings.tour = true; touch(); renderToday(); $("#t-tour").scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" }); }
+    else if (a === "tour-go") { e.preventDefault(); $("#t-tour").scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" }); }
     else if (a === "toggle") { const id = el.dataset.c; state.enabled[id] = !state.enabled[id]; touch(); toast(state.enabled[id] ? "Added to daily practice" : "Removed from daily practice"); render(); }
     else if (a === "course-practice") startCourse(el.dataset.c);
     else if (a === "study") { studyPos = { c: el.dataset.c, l: +el.dataset.l, ply: 0 }; go("course-" + el.dataset.c); }
