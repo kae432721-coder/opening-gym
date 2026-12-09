@@ -3425,7 +3425,12 @@
       if (best && score(best[1]) <= baseM - 8) { used.add(f0[0] + " " + best[0]); plan.push({ w: 3 + (baseM - score(best[1])) / 10, side: "b", t: `When you have Black, answer 1.${f0[0]} with 1...${best[0]}.`, why: `They open 1.${f0[0]} in ${pt(share(f0[1].n, S.W.length))} of their White games and score just ${pt(score(best[1]))} against 1...${best[0]} (${pl(best[1].n, "game")}).${already("b", [f0[0], best[0]])}`, line: [f0[0], best[0]], color: "w" }); }
       else plan.push({ w: 1.8, side: "b", t: `When you have Black, expect 1.${f0[0]}${famOf(S.W.filter((g) => g.sans[0] === f0[0])) ? `, usually the ${famOf(S.W.filter((g) => g.sans[0] === f0[0]))}` : ""}.`, why: `They play it in ${pt(share(f0[1].n, S.W.length))} of their White games and score ${pt(score(f0[1]))}.` });
       const wl = S.weakLines.find((x) => x.color === "w" && !used.has(x.sans.join(" ")));
-      if (wl) { used.add(wl.sans.join(" ")); plan.push({ w: (2.4 + Math.abs(wl.d) / 15) * (wl.reach >= 0.3 ? 1 : 0.7), side: "b", t: `When you have Black, aim for ${seqText(wl.sans)}${seqName(wl.sans) ? ` (${seqName(wl.sans)})` : ""}.`, why: `As White they score only ${pt(score(wl.p))} there (${pl(wl.p.n, "game")}).${reachTxt(wl.reach)}`, line: wl.sans, color: "w" }); }
+      if (wl) {
+        used.add(wl.sans.join(" "));
+        const two = wl.sans.length === 2, nm2 = seqName(wl.sans);
+        plan.push({ w: (2.4 + Math.abs(wl.d) / 15) * (wl.reach >= 0.3 ? 1 : 0.7), side: "b", t: two ? `When you have Black and they open 1.${wl.sans[0]}, answer 1...${wl.sans[1]}.` : `When you have Black, aim for ${seqText(wl.sans)}${nm2 ? ` (${nm2})` : ""}.`,
+          why: `As White they score only ${pt(score(wl.p))} there${two && nm2 ? `, in the ${nm2}` : ""} (${pl(wl.p.n, "game")}).${two ? ` They open 1.${wl.sans[0]} in ${pt(100 * wl.reach)} of their White games.` : reachTxt(wl.reach)}${already("b", wl.sans)}`, line: wl.sans, color: "w" });
+      }
     }
     // their weapons
     S.strongLines.slice(0, 3).forEach((x) => strong.push({ t: `Strong in ${seqName(x.sans) || seqText(x.sans)} as ${x.color === "w" ? "White" : "Black"}`, why: `${seqText(x.sans)}: ${pt(score(x.p))} in ${pl(x.p.n, "game")}.`, line: x.sans, color: x.color }));
