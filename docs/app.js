@@ -3168,7 +3168,9 @@
     OP_BUSY = true; const goBtn = $("#op-go"); if (goBtn) goBtn.disabled = true;
     const id = oppId(site, u);
     try {
-      const text = fileText != null ? fileText : await downloadPgn(site, u, n, say, "their");
+      let text = fileText != null ? fileText : await downloadPgn(site, u, n, say, "their");
+      // Chess.com sends whole months: keep the newest games asked for (older months come first in the text)
+      if (fileText == null && n) { const parts = text.split(/\n(?=\[Event )/).filter((x) => /\[Event /.test(x)); if (parts.length > n) text = parts.slice(-n).join("\n"); }
       const count = (text.match(/^\[Event /gm) || []).length;
       if (!count) { say(fileText != null ? "That file has no games in it." : `No games found for "${u}" on ${SITE_NAME[site]}.`); return; }
       say(`Got ${pl(count, "game")}. Reading them...`);
