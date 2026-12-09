@@ -9,15 +9,16 @@ Two parts:
 - **`docs/`** – the Opening Gym web app (plain HTML and JavaScript, no build step). It lives in `docs/` so GitHub Pages can serve it straight from the `main` branch.
 - **`python/`** – Chess Scout (`scoutv8.py`), a command-line companion that studies Chess.com and Lichess profiles, checks every move of your games with Stockfish (mistakes, missed tactics, endgames, clock, openings, practice plan, puzzles from your games), and exports decks the web app can import.
 
-## Web app: five places, nothing hidden
+## Web app: six places, nothing hidden
 
-The top bar has five sections and a settings gear. Every feature lives in exactly one of them, and Home lists them all, so you never have to hunt.
+The top bar has six sections and a settings gear. Every feature lives in exactly one of them, and Home lists them all, so you never have to hunt.
 
 | Section | What's there |
 |---|---|
-| **Home** | A short intro with the one thing to do next, then "How it works": the app in four steps (learn openings, bring your games, train on your mistakes, explore any position), each ticked off as you do it and hideable. Below: today's to-do list (opening practice, games to analyse, puzzles from your games, a recommended opening, the daily quiz), your progress and practice calendar. |
+| **Home** | A short intro with the one thing to do next, then "How it works": the app in five steps (learn openings, bring your games, train on your mistakes, scout an opponent, explore any position), each ticked off as you do it and hideable. Below: today's to-do list (opening practice, games to analyse, puzzles from your games, a recommended opening, the daily quiz), your progress and practice calendar. |
 | **Openings** | Search any opening, your daily practice, courses recommended for you, all courses, opening of the day, "Name that opening" quiz. A second tab, **Gambits**, has its own page (below). |
 | **My games** | Get your games by username, analyse them with Stockfish, then six tabs: Overview, Games, Best games, Patterns, Mistakes, Opening tree. |
+| **Opponents** | Scout a player before you play them: their openings, habits and mistakes, a plan to beat them, a prep course and a one-page prep sheet. |
 | **Puzzles** | Rated Lichess puzzles by theme, Puzzle Rush, puzzles from your own games. |
 | **Analysis** | Free board with engine help, play Stockfish at 10 levels, load FEN or PGN. |
 | **Settings** (gear) | Colour theme (nine handpicked gradients: Forest, Ocean, Lagoon, Royal, Aurora, Berry, Sunset, Walnut, Graphite), light, dark or match-your-device mode, and a Motion switch; daily goal, board and sound, engine help per board, Lichess connection, backup and restore. |
@@ -55,7 +56,19 @@ The Gambits tab (next to Openings) covers 20 gambits: King's, Evans, Danish, Sco
 - **Opening tree**: every position from your games, move by move, with how often you got there and how you scored.
 - **Game review** (Stockfish 18 in the browser, Stockfish 10 on older browsers, up to three engines at once): every move labelled brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder or forced, with a plain-English reason; accuracy per player and per phase; evaluation graph; a Chess.com-style report; best-move arrows, "Show best move", "Retry this move", AI coach, analyse deeper.
 
-### Engine help: evaluation bar, best lines, threats
+### Opponents
+
+Type the Chess.com or Lichess username of someone you'll play (a club rival, a friend, your next tournament opponent) and their last 100, 200 or 500 public games are downloaded and studied in your browser. Stockfish then checks their last 20 games in the background; **Go deeper** checks all of them. If the site refuses a direct download, one-click links appear and you choose the file instead. Every scouted player is kept in a list; **Update games** downloads their latest games, and a time-control switch (All, Blitz, Rapid, ...) re-reads everything for that speed.
+
+- **Game plan**: up to six tips in plain words, strongest evidence first, each with the numbers behind it: which first move to play against them as White, how to answer their favourite first move as Black, lines where their score drops (with how often they actually go into them), and tips from their habits (long or short games, endgames, queen trades, the clock, castling, how they do after a loss) and from Stockfish (the part of the game where they play worst, the mistakes they make most, how often they convert a winning position). Tips need enough games behind them; with under 30 games the plan says so. Next to it: what they do well and where they struggle.
+- **Openings**: their first moves and openings with each colour (how often, their score, how often they won), what they answer to each first move, the lines that hurt them and their best weapons, and an explorer of every position from their games. "Show on the board" on any tip opens it there.
+- **Habits**: score by game length, with queens traded early or kept, with and without an endgame, against stronger and weaker players, short of time or not, how their wins and losses end, castling, the game after a win or a loss, and the time of day (in your time zone).
+- **Mistakes** (after Stockfish): accuracy, blunders per game, accuracy by part of the game, the kind of mistakes they make with how to use each one, and their worst moves, each opening on the analysis board.
+- **You vs them**: games between you two (with Review), how your usual openings meet theirs, and a side-by-side table (rating, score with each colour, short and long games, losses on time, accuracy) with who has the edge.
+- **Prep course**: one per colour, built from the lines they really play. Your moves follow the game plan first, then the moves you already play, then the moves they score worst against; it is trained like any course.
+- **Notes and prep sheet**: your own notes, and one printable page with the plan, their openings for each colour, strengths and weak spots (or copy it as text).
+
+
 
 Small "Engine" buttons sit beside the analysis board, the game review and the course boards: **Eval bar**, **Best lines** (Stockfish's top three with a green arrow) and **Threats** (what the opponent would play if it were their move again; a real threat gets a red arrow and is named, for example "White wants Qxf7#"). Defaults: on in Analysis (bar and lines), the bar only in game review, off in courses so they don't give the answers away. Settings has the same switches in one table. The engine never shows during practice, unsolved puzzles or a game against the computer.
 
@@ -80,7 +93,7 @@ Drag, click or keyboard moves, legal-move dots, promotion picker, sliding pieces
 
 ### Your data and the Lichess connection
 
-Progress is saved in the browser (localStorage, plus IndexedDB for game reviews and caches). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those are hidden, and backups download as a JSON file from Settings.
+Progress is saved in the browser (localStorage, plus IndexedDB for game reviews, scouted players' games and caches). When the page runs as a Claude artifact it also syncs to the viewer's Claude account and offers an AI coach; on GitHub Pages those are hidden, and backups download as a JSON file from Settings.
 
 The Lichess opening explorer needs a Lichess login. **Connect Lichess** in Settings uses Lichess's OAuth with PKCE (no app registration, no scopes, nothing is posted to your account); you can also paste a personal token made at lichess.org/account/oauth/token with no permissions ticked. The token stays in this browser only and is never part of backups; **Disconnect** deletes it and revokes it at Lichess. Explorer answers are cached for 7 days.
 
