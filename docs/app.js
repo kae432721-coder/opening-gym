@@ -196,7 +196,7 @@
 
   /* ------------------------------------------------------------ state + storage */
   const LS_KEY = "opening-gym-v1";
-  const DEFAULT = () => ({ v: 1, cards: {}, days: {}, enabled: {}, custom: [], quiz: {}, profile: null,
+  const DEFAULT = () => ({ v: 1, cards: {}, days: {}, enabled: {}, custom: [], quiz: {}, profile: null, opps: [],
     settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", ui: "forest", mode: "auto", motion: true, reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
     puz: { r: null, n: 0, hist: [], it: {}, th: {}, fame: {}, vf: {}, x: {} }, updated: 0 });
   let state = DEFAULT();
@@ -1138,6 +1138,7 @@
   async function startAnalysis(R) {
     if (JOB && JOB.kind === "review" && JOB.R === R) return;
     if (JOB && JOB.kind === "all") RESUME_ALL = true;
+    if (JOB && JOB.kind === "opp") OPJ_RESUME = { id: JOB.oid, limit: JOB.limit };
     cancelJob();
     const job = JOB = { kind: "review", R };
     R.running = true; R.prog = 0; R.error = null; R.ev = null; R.rv = null; R.desc = [];
@@ -1152,6 +1153,7 @@
       finishReview(R, true);
       jobUi();
       if (RESUME_ALL) { RESUME_ALL = false; setTimeout(() => { if (!JOB) analyseAll({ resume: true, quiet: true }); }, 400); }
+      else oppResume();
     } catch (e) {
       if (JOB === job) JOB = null;
       R.running = false; R.error = (e && e.message) || "The engine stopped.";
@@ -1209,6 +1211,7 @@
     let todo = opts.recheck ? staleReviews(true) : unreviewed();
     if (opts.limit) todo = todo.slice(0, opts.limit);
     if (!todo.length) { if (!opts.recheck) jobSave(null); jobUi(); if (!opts.quiet) toast(opts.recheck ? "Nothing left to check again." : "Every imported game is already analysed."); return; }
+    if (JOB && JOB.kind === "opp") OPJ_RESUME = { id: JOB.oid, limit: JOB.limit };
     cancelJob();
     if (!opts.resume) askNotify();
     const job = JOB = { kind: "all", total: todo.length, done: 0, prog: 0, t0: Date.now(), perGame: null, str: opts.str || strength(), mine: { blunder: 0, brilliant: 0, great: 0 } };
@@ -1239,6 +1242,7 @@
     const msg = `Analysed ${pl(job.total, "game")}: ${gb} great or brilliant move${gb === 1 ? "" : "s"} and ${pl(job.mine.blunder, "blunder")} by you.`;
     jobUi(); toast(msg); notifyDone(msg); saveReviews(true);
     if (route === "games" || route === "today") render(); else if (route === "puzzles") renderPuzzles();
+    oppResume();
   }
   const scanGames = (n) => analyseAll({ limit: n });
   function pauseAll() { if (JOB && JOB.kind === "all") { cancelJob(); const s2 = jobSaved(); if (s2) jobSave(Object.assign(s2, { paused: true })); } jobUi(); render(); }
@@ -1248,15 +1252,16 @@
     if (!JOB) return "";
     if (JOB.kind === "review") return `Reviewing a game: ${Math.round(100 * (JOB.R.prog || 0))}%`;
     const left = JOB.perGame != null ? (JOB.total - JOB.done - JOB.prog) * JOB.perGame : null;
+    if (JOB.kind === "opp") return `Scouting ${JOB.name}: game ${Math.min(JOB.total, JOB.done + 1)} of ${JOB.total}${left != null ? ` - ${fmtDur(left)} left` : ""}`;
     return `Analysing games ${Math.min(JOB.total, JOB.done + 1)} of ${JOB.total}${left != null ? ` - ${fmtDur(left)} left` : ""}`;
   }
   function jobUi() {
     const pill = $("#job-pill"); if (!pill) return;
     const saved = jobSaved();
-    if (JOB) { pill.hidden = false; pill.querySelector("span").textContent = jobText(); pill.classList.remove("paused"); const pct = JOB.kind === "all" ? (JOB.done + JOB.prog) / JOB.total : JOB.R.prog || 0; pill.style.setProperty("--p", pct.toFixed(3)); }
+    if (JOB) { pill.hidden = false; pill.querySelector("span").textContent = jobText(); pill.classList.remove("paused"); const pct = JOB.kind === "review" ? JOB.R.prog || 0 : (JOB.done + JOB.prog) / JOB.total; pill.style.setProperty("--p", pct.toFixed(3)); }
     else if (saved && saved.paused && lastAnalysis) { const n = unreviewed().length; pill.hidden = !n; pill.querySelector("span").textContent = `Analysis paused - ${pl(n, "game")} left`; pill.classList.add("paused"); pill.style.setProperty("--p", 0); }
     else pill.hidden = true;
-    document.title = JOB && JOB.kind === "all" ? `(${JOB.done}/${JOB.total}) Opening Gym` : "Opening Gym";
+    document.title = JOB && (JOB.kind === "all" || JOB.kind === "opp") ? `(${JOB.done}/${JOB.total}) Opening Gym` : "Opening Gym";
     renderRvScan();
   }
 
@@ -1677,9 +1682,9 @@
     });
   }
   // one compact row per group: name, score bar (the tick is your usual score, or what the ratings predicted), score, games
-  function ptRows(rows, base, byRating) {
+  function ptRows(rows, base, byRating, their) {
     const avg = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
-    return `<ul class="ptr"><li class="ptr-h" aria-hidden="true"><span></span><span>${byRating ? "Score (tick: what the ratings predicted)" : "Score (tick: your usual)"}</span><b>Score</b><b>Won</b><small>Games</small></li>${rows.filter((r) => r.p.n).map((r) => {
+    return `<ul class="ptr"><li class="ptr-h" aria-hidden="true"><span></span><span>${byRating ? "Score (tick: what the ratings predicted)" : `Score (tick: ${their ? "their" : "your"} usual)`}</span><b>Score</b><b>Won</b><small>Games</small></li>${rows.filter((r) => r.p.n).map((r) => {
       const sc = score(r.p), few = r.p.n < 5, mark = byRating && r.p.exp ? 100 * r.p.exp / r.p.n : base, vr = vsRating(r.p);
       const tip = `Won ${r.p.w}, drew ${r.p.d}, lost ${r.p.l}${r.p.exp ? `; ${vr >= 0 ? "+" : "−"}${Math.abs(vr).toFixed(0)} vs rating` : ""}${r.acc.length >= 3 ? `; ${avg(r.acc).toFixed(0)}% accuracy` : ""}`;
       return `<li class="${few ? "few" : ""}${sc < mark - 2 ? " below" : ""}" title="${esc(tip)}"><span class="l">${esc(r.label)}</span><span class="bar"><i style="width:${sc.toFixed(0)}%"></i><em style="left:${mark.toFixed(1)}%"></em></span><b>${sc.toFixed(0)}%</b><b class="wr">${winRate(r.p).toFixed(0)}%</b><small>${r.p.n}</small></li>`;
@@ -2395,24 +2400,7 @@
     state.settings.users = Object.assign({}, state.settings.users, { [site]: u }); touch();
     const say = (t) => { st.innerHTML = `<p class="small">${esc(t)}</p>`; };
     try {
-      let text = "";
-      if (site === "lichess") {
-        say(`Downloading your last ${n} games from Lichess...`);
-        text = await getText(liGames(u, n));
-      } else {
-        say("Finding your Chess.com game archive...");
-        const arch = JSON.parse(await getText(`https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`));
-        const months = (arch.archives || []).slice().reverse();
-        let count = 0;
-        for (let i = 0; i < months.length && count < n; i++) {
-          const mm = months[i].match(/(\d{4})\/(\d{2})$/);
-          say(`Downloading ${mm ? new Date(+mm[1], +mm[2] - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "games"}... (${count} games so far)`);
-          let t;
-          try { t = await getText(months[i] + "/pgn"); } catch (e) { if (count) break; throw e; }
-          count += (t.match(/^\[Event /gm) || []).length;
-          text = t + "\n\n" + text;
-        }
-      }
+      const text = await downloadPgn(site, u, n, say, "your");
       const games = (text.match(/^\[Event /gm) || []).length;
       if (!games) { say(`No games found for "${u}" on ${SITE_NAME[site]}.`); return; }
       say(`Got ${pl(games, "game")} from ${SITE_NAME[site]}. Analysing...`);
@@ -3081,18 +3069,843 @@
   function showKeys() { dlgBack = document.activeElement; $("#keys-help").hidden = false; $("#keys-close").focus(); }
   function hideKeys() { $("#keys-help").hidden = true; if (dlgBack && dlgBack.isConnected && dlgBack.focus) dlgBack.focus({ preventScroll: true }); }
 
+  /* ------------------------------------------------------------ OPPONENTS: scout a player before you play them
+     Their public games are downloaded and studied here: what they open with, how they score, their habits, and (with
+     Stockfish) where they go wrong. Everything is turned into a short plan in plain words. */
+  const OPC = new Map();                 // id -> { an, det: Map(game -> details), ev: { gameId: summary }, stats }
+  let OPV = { id: null, tab: "plan", speed: null, xp: { color: "w", path: [] }, sheet: false }, OB = null, OP_BUSY = false, OP_T = 0, OPJ_RESUME = null;
+  const oppId = (site, user) => (site === "lichess" ? "l-" : "c-") + String(user).toLowerCase();
+  const oppOf = (id) => (state.opps || []).find((o) => o.id === id) || null;
+  const curOppId = () => (route.startsWith("opp-") ? route.slice(4) : null);
+  const oName = (o) => (o && (o.name || o.user)) || "This player";
+  const GID = new WeakMap();
+  const gidOf = (g) => { if (!GID.has(g)) GID.set(g, gameId(metaFromImport(g))); return GID.get(g); };
+  const pctS = (x) => `${Math.round(x)}%`;
+  const share = (a, b) => (b ? (100 * a) / b : 0);
+  const mvLabel = (sans, k) => `${Math.floor(k / 2) + 1}${k % 2 ? "..." : "."}${sans[k]}`;
+  const seqText = (sans) => E.numbered(sans);
+  function seqName(sans) {
+    const idx = nameIndex(), b = new E.Board(); let hit = null;
+    for (const s of sans) { const m = moveFromSan(b, s); if (!m) break; b.push(m); const h = idx.get(b.epd()); if (h) hit = h; }
+    return hit ? hit.name : "";
+  }
+  // shared with My games: download someone's games from Chess.com or Lichess as one PGN text
+  async function downloadPgn(site, u, n, say, whose) {
+    let text = "";
+    if (site === "lichess") {
+      say(`Downloading ${whose} last ${n} games from Lichess...`);
+      text = await getText(liGames(u, n));
+    } else {
+      say(`Finding ${whose} Chess.com game archive...`);
+      const arch = JSON.parse(await getText(`https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`));
+      const months = (arch.archives || []).slice().reverse();
+      let count = 0;
+      for (let i = 0; i < months.length && count < n; i++) {
+        const mm = months[i].match(/(\d{4})\/(\d{2})$/);
+        say(`Downloading ${mm ? new Date(+mm[1], +mm[2] - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "games"}... (${count} games so far)`);
+        let t;
+        try { t = await getText(months[i] + "/pgn"); } catch (e) { if (count) break; throw e; }
+        count += (t.match(/^\[Event /gm) || []).length;
+        text = t + "\n\n" + text;
+      }
+    }
+    return text;
+  }
+  // facts a game's moves give away beyond the result: castling, when queens came off, whether it reached an endgame, the clock
+  function gameDetail(g) {
+    const b = new E.Board(), VAL = { n: 3, b: 3, r: 5, q: 9 };
+    let cs = null, cply = null, qoff = null, eg = null;
+    for (let k = 0; k < g.sans.length; k++) {
+      const m = moveFromSan(b, g.sans[k]); if (!m) break;
+      const mover = k % 2 === 0 ? "w" : "b";
+      if (mover === g.color && !cs && /^O-O/.test(g.sans[k])) { cs = g.sans[k].startsWith("O-O-O") ? "long" : "short"; cply = k; }
+      b.push(m);
+      if (qoff == null || eg == null) {
+        let q = 0, np = 0;
+        for (const p of b.b) if (p) { const t = p.toLowerCase(); if (t === "q") q++; if (VAL[t]) np += VAL[t]; }
+        if (qoff == null && q === 0) qoff = k + 1;
+        if (eg == null && (np <= 20 || (q === 0 && np <= 26))) eg = k + 1;
+      }
+    }
+    const tm = /^(\d+)(?:\+(\d+))?$/.exec(g.tc || ""), base = tm ? +tm[1] : null;
+    let tt = false, endClk = null;
+    if (g.clk && base) {
+      const mine = g.clk.filter((c, i) => (i % 2 === 0) === (g.color === "w") && c != null);
+      if (mine.length) { endClk = mine[mine.length - 1]; tt = mine.some((c) => c <= Math.max(10, base * 0.1)); }
+    }
+    return { cs, cply, qoff, eg, tt, endClk, base };
+  }
+  async function oppLoad(id, an0) {
+    if (OPC.has(id)) return OPC.get(id);
+    const o = oppOf(id); if (!o) return null;
+    let an = an0;
+    if (!an) {
+      let raw = null; try { raw = await IDB.get("opp:" + id); } catch (e) { raw = null; }
+      if (!raw || !raw.text) return null;
+      an = await analyzeGames(raw.text, o.user);
+    }
+    const det = new Map();
+    for (let i = 0; i < an.games.length; i++) { det.set(an.games[i], gameDetail(an.games[i])); if (i % 80 === 79) await new Promise((r) => setTimeout(r, 0)); }
+    let ev = null; try { ev = await IDB.get("oppev:" + id); } catch (e) { ev = null; }
+    const C = { an, det, ev: (ev && ev.g) || {}, stats: null };
+    OPC.set(id, C);
+    return C;
+  }
+  function oppSpeeds(C) {
+    const m = new Map(); C.an.games.forEach((g) => m.set(g.speed, (m.get(g.speed) || 0) + 1));
+    return [...m.entries()].filter(([s]) => s && s !== "daily").sort((a, b) => b[1] - a[1]);
+  }
+  const oppSpeed = (C) => { const s = oppSpeeds(C); return s.length && s[0][1] >= 10 ? s[0][0] : "all"; };
+  const byNewest = (a, b) => ((b.date || "") + " " + (b.time || "")).localeCompare((a.date || "") + " " + (a.time || ""));
+
+  async function oppScout(site, u, n, fileText) {
+    const onDetail = !!curOppId(), st = onDetail ? $("#op-engbar") : $("#op-st");
+    const say = (t) => { if (st) st.innerHTML = t ? (onDetail ? `<div class="op-eng"><span>${esc(t)}</span></div>` : `<p class="small">${esc(t)}</p>`) : ""; };
+    u = (u || "").trim();
+    if (!u) { toast("Type their username first."); const inp = $("#op-user"); if (inp) inp.focus(); return; }
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(u)) { say(`That doesn't look like a ${SITE_NAME[site]} username (letters, numbers, - and _ only).`); return; }
+    if (OP_BUSY) return;
+    OP_BUSY = true; const goBtn = $("#op-go"); if (goBtn) goBtn.disabled = true;
+    const id = oppId(site, u);
+    try {
+      const text = fileText != null ? fileText : await downloadPgn(site, u, n, say, "their");
+      const count = (text.match(/^\[Event /gm) || []).length;
+      if (!count) { say(fileText != null ? "That file has no games in it." : `No games found for "${u}" on ${SITE_NAME[site]}.`); return; }
+      say(`Got ${pl(count, "game")}. Reading them...`);
+      // games already scouted stay: a new download adds to them (same games are counted once)
+      let old = null; try { old = fileText != null ? await IDB.get("opp:" + id) : null; } catch (e) { old = null; }
+      const all = old && old.text ? old.text + "\n\n" + text : text;
+      const an = await analyzeGames(all, u);
+      if (!an.games.length) { say(`None of these games are by "${u}" (or they're all unfinished or chess variants). Check the username.`); return; }
+      await IDB.set("opp:" + id, { text: all, fetched: Date.now() });
+      let o = oppOf(id);
+      if (!o) { o = { id, site, user: u, added: Date.now(), note: "" }; state.opps = [o].concat(state.opps || []); }
+      if (JOB && JOB.kind === "opp" && JOB.oid === id) { cancelJob(); jobUi(); }   // restarted below on the new games
+      OPC.delete(id);
+      const C = await oppLoad(id, an);
+      if (!C || !C.an.games.length) { say(`"${u}" has no finished standard games we can read.`); return; }
+      const g0 = C.an.games.slice().sort(byNewest)[0];
+      o.name = g0.color === "w" ? g0.white : g0.black; o.user = u; o.fetched = Date.now(); o.n = C.an.games.length; if (n) o.want = n;
+      oppCardFacts(o, C); touch();
+      say(""); const inp = $("#op-user"); if (inp && !onDetail) inp.value = "";
+      if (OPV.id !== id || !onDetail) OPV = { id, tab: "plan", speed: oppSpeed(C), xp: { color: "w", path: [] }, sheet: false };
+      else { OPV.speed = null; C.stats = null; }
+      go("opp-" + id);
+      if (onDetail) toast(`Updated: ${pl(C.an.games.length, "game")} by ${oName(o)}.`);
+      setTimeout(() => oppAnalyse(id, { limit: 20, quiet: true }), 400);   // Stockfish on their last 20 games straight away
+    } catch (e) {
+      if (e && e.code === 404) say(`${SITE_NAME[site]} has no player called "${u}". Check the spelling.`);
+      else if (e && e.code === 429) say(`${SITE_NAME[site]} says it's busy. Wait a minute and try again.`);
+      else if (st) st.innerHTML = `<div class="op-fail"><p class="small">This page couldn't download from ${SITE_NAME[site]} directly${window.claude ? " (pages shown inside Claude can't contact other websites)" : ""}. Download their games with ${site === "lichess" ? "this link" : "one click per month"}, then choose the file${site === "lichess" ? "" : "s"} here:</p>${fallbackLinks(site, u, n || 200).replace(/your last/g, "their last")}<label class="btn ghost sm op-pick">Choose the file${site === "lichess" ? "" : "s"}<input type="file" data-op-file data-site="${esc(site)}" data-u="${esc(u)}" accept=".pgn,.txt" multiple hidden></label></div>`;
+    } finally { OP_BUSY = false; if (goBtn) goBtn.disabled = false; }
+  }
+  // what the cards on the list show, kept in your saved progress so the list draws instantly
+  function oppCardFacts(o, C) {
+    const sp = oppSpeed(C), games = C.an.games.filter((g) => sp === "all" || g.speed === sp).sort(byNewest);
+    const p = perf(); games.forEach((g) => addPerf(p, g));
+    o.speed = sp; o.rating = games.length ? games[0].r : 0; o.score = Math.round(score(p));
+    try { o.arche = buildReport({ games }).arche; } catch (e) { /* not needed */ }
+  }
+
+  /* --- the numbers behind the plan */
+  function oppStats(C, speed) {
+    if (C.stats && C.stats.speed === speed) return C.stats.S;
+    const games = C.an.games.filter((g) => speed === "all" || g.speed === speed).sort(byNewest);
+    const S = { speed, games, n: games.length, all: perf(), w: perf(), b: perf() };
+    games.forEach((g) => { addPerf(S.all, g); addPerf(g.color === "w" ? S.w : S.b, g); });
+    S.rating = games.length ? games[0].r : 0;
+    const d0 = games.length ? whenOf(games[0]) : null;
+    const old = d0 ? games.find((g) => { const t = whenOf(g); return t && d0 - t >= 30 * 86400000; }) : null;
+    S.ratingOld = old ? old.r : 0;
+    S.from = games.length ? games[games.length - 1].date : ""; S.to = games.length ? games[0].date : "";
+    S.rep = games.length ? buildReport({ games }) : null;
+    const cnt = (arr, key) => { const m = new Map(); arr.forEach((g) => { const k = key(g); if (!k) return; if (!m.has(k)) m.set(k, perf()); addPerf(m.get(k), g); }); return [...m.entries()].sort((a, b) => b[1].n - a[1].n); };
+    const W = games.filter((g) => g.color === "w"), B = games.filter((g) => g.color === "b");
+    S.W = W; S.B = B;
+    S.first = cnt(W, (g) => g.sans[0]);                  // their first move as White
+    S.faced = cnt(B, (g) => g.sans[0]);                  // the first moves they face as Black
+    S.replies = {}; S.faced.slice(0, 4).forEach(([m]) => { S.replies[m] = cnt(B.filter((g) => g.sans[0] === m), (g) => g.sans[1]); });
+    S.answers = {}; S.first.slice(0, 3).forEach(([m]) => { S.answers[m] = cnt(W.filter((g) => g.sans[0] === m), (g) => g.sans[1]); });
+    S.famW = cnt(W, (g) => familyOf(g.op)); S.famB = cnt(B, (g) => familyOf(g.op));
+    // lines: after a move by their opponent (something you can choose) where they score badly, and after their own move where they do well
+    const lines = (arr, color, theirs) => {
+      const base = perf(); arr.forEach((g) => addPerf(base, g));
+      const nodes = new Map(), cnt = new Map();
+      arr.forEach((g) => { for (let k = 1; k <= Math.min(14, g.sans.length); k++) { const key = g.sans.slice(0, k).join(" "); cnt.set(key, (cnt.get(key) || 0) + 1); if (k < 2) continue; const byThem = ((k - 1) % 2 === 0) === (color === "w"); if (byThem !== theirs) continue; if (!nodes.has(key)) nodes.set(key, perf()); addPerf(nodes.get(key), g); } });
+      // how often they go into a line when their opponent plays its moves: their own choices along the way, multiplied
+      const reachOf = (sans) => { let r = 1; for (let i = 0; i < sans.length; i++) { if ((i % 2 === 0) !== (color === "w")) continue; const a = cnt.get(sans.slice(0, i + 1).join(" ")) || 0, b = i ? cnt.get(sans.slice(0, i).join(" ")) || 0 : arr.length; r *= b ? a / b : 0; } return r; };
+      const out = [];
+      for (const [key, p] of nodes) {
+        if (p.n < 5 || p.n < arr.length * 0.04) continue;
+        const d = score(p) - score(base), sans = key.split(" "), reach = reachOf(sans);
+        if (theirs ? d >= 12 && score(p) >= 60 : d <= -12 && score(p) <= 45 && reach >= 0.12) out.push({ color, sans, p, d, reach });
+      }
+      // their best weapons: biggest and best-supported gains; weak spots: also how likely you are to get there
+      const key = (x) => x.d * Math.sqrt(x.p.n) * (theirs ? 1 : Math.sqrt(x.reach));
+      out.sort((a, b) => (theirs ? key(b) - key(a) : key(a) - key(b)));
+      const keep = [];
+      for (const x of out) { const k = x.sans.join(" "); if (keep.some((y) => { const j = y.sans.join(" "); return k.startsWith(j + " ") || j.startsWith(k + " "); })) continue; keep.push(x); if (keep.length >= 4) break; }
+      return keep;
+    };
+    S.weakLines = lines(W, "w", false).concat(lines(B, "b", false));
+    S.strongLines = lines(W, "w", true).concat(lines(B, "b", true));
+    // how games go
+    S.len = [["Under 25 moves", (g) => g.plies < 50], ["25 to 40 moves", (g) => g.plies >= 50 && g.plies <= 80], ["Over 40 moves", (g) => g.plies > 80]]
+      .map(([label, f]) => { const p = perf(); games.filter(f).forEach((g) => addPerf(p, g)); return { label, p }; });
+    S.howW = cnt(games.filter((g) => g.res === "W"), (g) => g.how); S.howL = cnt(games.filter((g) => g.res === "L"), (g) => g.how);
+    const D = (g) => C.det.get(g) || {};
+    const clk = games.filter((g) => D(g).base && g.clk);
+    S.clk = { n: clk.length, tt: clk.filter((g) => D(g).tt).length, ttP: perf(), okP: perf() };
+    clk.forEach((g) => addPerf(D(g).tt ? S.clk.ttP : S.clk.okP, g));
+    const lossN = games.filter((g) => g.res === "L").length, winN = games.filter((g) => g.res === "W").length;
+    S.timeLoss = share(games.filter((g) => g.res === "L" && g.how === "time").length, lossN);
+    S.timeWin = share(games.filter((g) => g.res === "W" && g.how === "time").length, winN);
+    S.resign = share(games.filter((g) => g.res === "L" && g.how === "resignation").length, lossN);
+    S.lossN = lossN; S.winN = winN;
+    const longG = games.filter((g) => g.plies >= 30);
+    S.castle = { n: longG.length, short: 0, long: 0, none: 0, late: 0 };
+    longG.forEach((g) => { const d = D(g); if (!d.cs) S.castle.none++; else { S.castle[d.cs]++; if (d.cply >= 30) S.castle.late++; } });
+    S.qEarly = perf(); S.qKept = perf(); S.eg = perf(); S.noEg = perf();
+    games.forEach((g) => { const d = D(g); addPerf(d.qoff != null && d.qoff <= 40 ? S.qEarly : S.qKept, g); addPerf(d.eg != null ? S.eg : S.noEg, g); });
+    S.str = perf(); S.weak = perf(); S.even = perf();
+    games.forEach((g) => { if (!g.r || !g.or) return; const d = g.or - g.r; addPerf(d >= 100 ? S.str : d <= -100 ? S.weak : S.even, g); });
+    const keep = PT.speed; PT.speed = "all";
+    try { S.P = games.length >= 20 ? patternsOf(games) : null; } catch (e) { S.P = null; } finally { PT.speed = keep; }
+    S.eng = oppEngine(C, games);
+    C.stats = { speed, S };
+    return S;
+  }
+  // Stockfish findings over the games it has checked
+  function oppEngine(C, games) {
+    const xs = games.map((g) => ({ g, s: C.ev[gidOf(g)] })).filter((x) => x.s);
+    const E2 = { n: xs.length };
+    if (!xs.length) return E2;
+    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    E2.acc = avg(xs.map((x) => x.s.acc).filter((v) => v != null));
+    E2.ph = {}; for (const [k, nm] of [["o", "opening"], ["m", "middlegame"], ["e", "endgame"]]) { const v = xs.map((x) => x.s.ph && x.s.ph[k]).filter((v2) => v2 != null); if (v.length >= 3) E2.ph[nm] = { acc: avg(v), n: v.length }; }
+    const sum = (f) => xs.reduce((a, x) => a + (f(x.s) || 0), 0);
+    E2.blunders = sum((s) => s.cnt.blunder) / xs.length; E2.mistakes = sum((s) => s.cnt.mistake) / xs.length; E2.misses = sum((s) => s.cnt.miss) / xs.length;
+    E2.withBlunder = share(xs.filter((x) => x.s.cnt.blunder).length, xs.length);
+    E2.th = {}; xs.forEach((x) => { for (const t in x.s.th) E2.th[t] = (E2.th[t] || 0) + x.s.th[t]; });
+    E2.bad = sum((s) => s.nb); E2.tp = sum((s) => s.tp); E2.tpKnown = xs.filter((x) => x.s.clk).length;
+    const ob = xs.map((x) => x.s.ob).filter((v) => v != null); E2.book = ob.length ? avg(ob) : null;
+    const fe = xs.map((x) => x.s.fe).filter((v) => v != null); E2.firstErr = fe.length ? avg(fe) : null;
+    const won = xs.filter((x) => x.s.peak >= 80), lost = xs.filter((x) => x.s.low <= 20);
+    E2.conv = { n: won.length, w: won.filter((x) => x.g.res === "W").length };
+    E2.save = { n: lost.length, s: lost.filter((x) => x.g.res !== "L").length };
+    E2.worst = [];
+    xs.forEach((x) => (x.s.worst || []).forEach((w) => E2.worst.push(Object.assign({ g: x.g }, w))));
+    E2.worst.sort((a, b) => b.loss - a.loss); E2.worst = E2.worst.slice(0, 6);
+    return E2;
+  }
+  // one checked game, from the scouted player's side
+  function oppSum(rp, ev, rv, g) {
+    const c = g.color, mine = rv.recs.filter((r) => r.color === c);
+    const ph = {}; mine.forEach((r) => { const p = RVW.phaseOf(rp, r.k)[0]; (ph[p] = ph[p] || []).push(r.acc); });
+    const pha = {}; for (const p in ph) if (ph[p].length >= 3) pha[p] = Math.round(10 * ph[p].reduce((x, y) => x + y, 0) / ph[p].length) / 10;
+    const cnt = { blunder: 0, mistake: 0, inaccuracy: 0, miss: 0, brilliant: 0, great: 0 }; mine.forEach((r) => { if (cnt[r.cls] != null) cnt[r.cls]++; });
+    const bad = mine.filter((r) => r.cls === "blunder" || r.cls === "mistake" || r.cls === "miss");
+    const th = {}, themeOf = (r) => { try { return r.cls === "miss" ? RVW.chanceTheme(rp, ev, r.k) : RVW.slipTheme(rp, ev, r.k); } catch (e) { return null; } };
+    const d = gameDetail(g); let tp = 0;
+    const tags = new Map();
+    bad.forEach((r) => { const t = themeOf(r); tags.set(r, t); if (t) th[t] = (th[t] || 0) + 1; const ck = g.clk ? g.clk[r.k] : null; if (ck != null && d.base && ck <= Math.max(20, d.base * 0.1)) tp++; });
+    let peak = 0, low = 100;
+    rv.recs.forEach((r) => { if (r.k < 8) return; const w = r.color === c ? r.wa : 100 - r.wa; peak = Math.max(peak, w); low = Math.min(low, w); });
+    const ob = mine.find((r) => r.cls !== "book" && r.cls !== "forced"), fe = mine.find((r) => ["inaccuracy", "mistake", "blunder", "miss"].includes(r.cls));
+    const worst = bad.slice().sort((a, b) => b.loss - a.loss).slice(0, 2).map((r) => {
+      const B0 = rp.pos[r.k].board, bm = r.top ? RVW.uciMove(B0, r.top) : null;
+      return { k: r.k, san: r.san, best: bm ? B0.san(bm) : null, cls: r.cls, loss: Math.round(r.loss), th: tags.get(r) || null, phase: RVW.phaseOf(rp, r.k), clk: g.clk ? g.clk[r.k] : null };
+    });
+    return { v: 1, acc: rv.acc[c] == null ? null : Math.round(rv.acc[c] * 10) / 10, ph: pha, cnt, nb: bad.length, th, tp, clk: !!(g.clk && d.base), peak: Math.round(peak), low: Math.round(low),
+      ob: ob ? Math.floor(ob.k / 2) + 1 : null, fe: fe ? Math.floor(fe.k / 2) + 1 : null, worst };
+  }
+
+  /* --- background Stockfish over their games (shares the engine with My games) */
+  async function oppAnalyse(id, opts) {
+    opts = opts || {};
+    const C = await oppLoad(id), o = oppOf(id); if (!C || !o) return;
+    const sp = (OPV.id === id && OPV.speed) || oppSpeed(C);
+    let todo = C.an.games.filter((g) => sp === "all" || g.speed === sp).sort(byNewest);
+    if (opts.limit) todo = todo.slice(0, opts.limit);
+    todo = todo.filter((g) => !C.ev[gidOf(g)]);
+    if (!todo.length) { if (!opts.quiet) toast("Stockfish has already checked these games."); oppEngBar(); return; }
+    if (JOB && JOB.kind === "review") { if (!opts.quiet) toast("Stockfish is busy with a game review. Try again when it's done."); OPJ_RESUME = { id, limit: opts.limit }; return; }
+    if (JOB && JOB.kind === "opp" && JOB.oid === id) return;
+    cancelJob();
+    const job = JOB = { kind: "opp", oid: id, name: oName(o), total: todo.length, done: 0, prog: 0, perGame: null, limit: opts.limit || 0 };
+    jobUi(); oppEngBar();
+    for (const g of todo) {
+      if (JOB !== job) return;
+      const rp = RVW.replay(g.sans);
+      if (!rp.moves.length) { job.done++; continue; }
+      const g0 = Date.now();
+      let ev;
+      try { ev = await RVW.analyseGame(rp, pool(), "fast", (p) => { job.prog = p; jobUi(); oppEngBar(); }, { bulk: true }); }
+      catch (e) { if (JOB === job) JOB = null; resetEngines(); toast((e && e.message) || "The engine stopped."); jobUi(); oppEngBar(); return; }
+      if (!ev || JOB !== job) return;
+      const rv = RVW.classify(rp, ev, (epd) => bookSet().has(epd));
+      C.ev[gidOf(g)] = oppSum(rp, ev, rv, g);
+      IDB.set("oppev:" + id, { v: 1, g: C.ev });
+      C.stats = null;
+      job.done++; job.prog = 0;
+      const took = Date.now() - g0; job.perGame = job.perGame == null ? took : job.perGame * 0.8 + took * 0.2;
+      jobUi();
+      if (curOppId() === id && Date.now() - OP_T > 4000) { OP_T = Date.now(); renderOpponents(); } else oppEngBar();
+    }
+    if (JOB !== job) return;
+    JOB = null; jobUi();
+    toast(`Stockfish checked ${pl(job.total, "game")} by ${job.name}.`); notifyDone(`Scouting ${job.name}: Stockfish checked ${pl(job.total, "game")}.`);
+    if (curOppId() === id) renderOpponents();
+    resumeJob();
+  }
+  function oppEngBar() {
+    const el = $("#op-engbar"), id = curOppId(); if (!el || !id) return;
+    const C = OPC.get(id); if (!C) { el.innerHTML = ""; return; }
+    const sp = OPV.speed || oppSpeed(C), games = C.an.games.filter((g) => sp === "all" || g.speed === sp);
+    const done = games.filter((g) => C.ev[gidOf(g)]).length, spName = sp === "all" ? "" : sp + " ";
+    if (JOB && JOB.kind === "opp" && JOB.oid === id) {
+      const left = JOB.perGame != null ? (JOB.total - JOB.done - JOB.prog) * JOB.perGame : null;
+      el.innerHTML = `<div class="op-eng"><span>Stockfish is checking their games: ${Math.min(JOB.total, JOB.done + 1)} of ${JOB.total}${left != null ? ` (${fmtDur(left)} left)` : ""}. The plan fills in as it goes.</span><progress max="1" value="${((JOB.done + JOB.prog) / JOB.total).toFixed(3)}"></progress><button class="btn ghost sm" data-act="op-stop">Pause</button></div>`;
+    } else if (JOB && JOB.kind === "opp" && !done) el.innerHTML = `<div class="op-eng"><span>Stockfish is busy checking ${esc(JOB.name)}'s games. You can switch it to this player.</span><button class="btn sm" data-act="op-eng" data-n="20">Check their last ${Math.min(20, games.length)} games instead</button></div>`;
+    else if (!done) el.innerHTML = `<div class="op-eng"><span>Stockfish hasn't checked their games yet. It finds where they make mistakes.</span><button class="btn sm" data-act="op-eng" data-n="20">Check their last ${Math.min(20, games.length)} games</button></div>`;
+    else if (done < games.length) el.innerHTML = `<div class="op-eng"><span>Stockfish checked ${done} of their ${games.length} ${spName}games.</span>${done < Math.min(20, games.length) ? `<button class="btn sm" data-act="op-eng" data-n="20">Finish the last 20</button>` : ""}<button class="btn ghost sm" data-act="op-eng" data-n="0">Go deeper: check all ${games.length}</button></div>`;
+    else el.innerHTML = `<div class="op-eng"><span>Stockfish checked all ${games.length} of their ${spName}games.</span></div>`;
+  }
+
+  // a scouting run that a game review or "analyse all my games" interrupted carries on afterwards
+  function oppResume() { if (!OPJ_RESUME) return; const r = OPJ_RESUME; OPJ_RESUME = null; setTimeout(() => { if (!JOB && oppOf(r.id)) oppAnalyse(r.id, { limit: r.limit, quiet: true }); else if (JOB) OPJ_RESUME = r; }, 400); }
+
+  /* --- turning numbers into advice. Each tip needs enough games behind it; the strongest evidence comes first. */
+  const THEME_USE = {
+    "hanging-piece": ["They leave pieces unprotected", "After each of their moves, check: can something be taken for free?"],
+    "ignored-threat": ["They miss your threats", "Make simple threats. They often don't see what your last move attacks."],
+    "allowed-mate": ["They miss mating ideas", "Bring pieces toward their king; checks and mate threats work against them."],
+    fork: ["They walk into forks", "Look for knight and queen moves that hit two things at once."],
+    tactic: ["They lose material to short tactics", "Every move, look at checks, captures and threats: there is often something there."],
+    positional: ["They drift in quiet positions", "Keep it calm and slowly improve your pieces; they tend to go wrong without a clear plan."],
+    "missed-mate": ["They miss mates", "When you get in trouble near your king, they may not find the finish."],
+    "free-material": ["They miss free material", "A loose piece of yours is less likely to be punished than usual, but don't count on it."],
+    "missed-fork": ["They miss forks", "They don't always see forks against you; still, keep your pieces protected."],
+    "missed-tactic": ["They miss tactics", "When you slip, they often don't punish it straight away."],
+    "missed-plan": ["They miss strong moves", "After your mistakes they often play a normal move instead of the best one."],
+  };
+  function oppAdvice(S, o) {
+    const plan = [], strong = [], weak = [], nm = oName(o), base = score(S.all);
+    const pt = (x) => `${Math.round(x)}%`;
+    const myGames = lastAnalysis ? lastAnalysis.an.games : [];
+    // your most common move after a sequence, from your own games (null without enough of them)
+    const myMove = (color, sans) => { const m = new Map(); myGames.forEach((g) => { if (g.color === color && g.sans.length > sans.length && sans.every((s, i) => g.sans[i] === s)) m.set(g.sans[sans.length], (m.get(g.sans[sans.length]) || 0) + 1); }); const t = [...m.entries()].sort((a, b) => b[1] - a[1])[0]; return t && t[1] >= 3 ? t[0] : null; };
+    const already = (color, sans) => (myMove(color, sans.slice(0, -1)) === sans[sans.length - 1] ? " You already play it." : "");
+    const reachTxt = (r) => (r >= 0.6 ? " They usually go into it." : ` They go into it about ${Math.round(100 * r)}% of the time.`);
+    const used = new Set();
+    const famOf = (arr) => { const m = new Map(); arr.forEach((g) => { const f = familyOf(g.op); m.set(f, (m.get(f) || 0) + 1); }); const t = [...m.entries()].sort((a, b) => b[1] - a[1])[0]; return t ? t[0] : ""; };
+    // 1. you have White: which first move troubles them, and what they answer
+    if (S.B.length >= 8) {
+      const baseB = score(S.b), opts = S.faced.filter(([, p]) => p.n >= 5);
+      const best = opts.slice().sort((a, b) => score(a[1]) - score(b[1]))[0];
+      const main = S.faced[0];
+      if (best && score(best[1]) <= baseB - 8) {
+        const rep = (S.replies[best[0]] || [])[0], repFam = rep ? famOf(S.B.filter((g) => g.sans[0] === best[0] && g.sans[1] === rep[0])) : "";
+        plan.push({ w: 3 + (baseB - score(best[1])) / 10, side: "w", t: `When you have White, open with 1.${best[0]}.`, why: `They score only ${pt(score(best[1]))} against it (${pl(best[1].n, "game")}), against ${pt(baseB)} as Black overall.${rep ? ` Expect 1...${rep[0]}${repFam ? ` (${repFam})` : ""}, their usual answer.` : ""}${already("w", [best[0]])}`, line: [best[0]], color: "b" });
+        used.add(best[0]);
+      } else if (main) {
+        const rep = (S.replies[main[0]] || [])[0], repFam = rep ? famOf(S.B.filter((g) => g.sans[0] === main[0] && g.sans[1] === rep[0])) : "";
+        if (rep) plan.push({ w: 2, side: "w", t: `When you have White, expect ${repFam || "1..." + rep[0]} against 1.${main[0]}.`, why: `They answer 1.${main[0]} with 1...${rep[0]} in ${pt(share(rep[1].n, main[1].n))} of games and score ${pt(score(rep[1]))} with it. Know your line there.` });
+      }
+      const wl = S.weakLines.find((x) => x.color === "b" && !used.has(x.sans.join(" ")));
+      if (wl) { used.add(wl.sans.join(" ")); plan.push({ w: (2.5 + Math.abs(wl.d) / 15) * (wl.reach >= 0.3 ? 1 : 0.7), side: "w", t: `When you have White, steer for ${seqText(wl.sans)}${seqName(wl.sans) ? ` (${seqName(wl.sans)})` : ""}.`, why: `Their score drops to ${pt(score(wl.p))} there (${pl(wl.p.n, "game")}).${reachTxt(wl.reach)}`, line: wl.sans, color: "b" }); }
+    }
+    // 2. you have Black: what they open with and which answer troubles them
+    if (S.W.length >= 8) {
+      const f0 = S.first[0];
+      const ans = (S.answers[f0[0]] || []).filter(([, p]) => p.n >= 5);
+      const best = ans.slice().sort((a, b) => score(a[1]) - score(b[1]))[0], baseM = score(f0[1]);
+      if (best && score(best[1]) <= baseM - 8) { used.add(f0[0] + " " + best[0]); plan.push({ w: 3 + (baseM - score(best[1])) / 10, side: "b", t: `When you have Black, answer 1.${f0[0]} with 1...${best[0]}.`, why: `They open 1.${f0[0]} in ${pt(share(f0[1].n, S.W.length))} of their White games and score just ${pt(score(best[1]))} against 1...${best[0]} (${pl(best[1].n, "game")}).${already("b", [f0[0], best[0]])}`, line: [f0[0], best[0]], color: "w" }); }
+      else plan.push({ w: 1.8, side: "b", t: `When you have Black, expect 1.${f0[0]}${famOf(S.W.filter((g) => g.sans[0] === f0[0])) ? `, usually the ${famOf(S.W.filter((g) => g.sans[0] === f0[0]))}` : ""}.`, why: `They play it in ${pt(share(f0[1].n, S.W.length))} of their White games and score ${pt(score(f0[1]))}.` });
+      const wl = S.weakLines.find((x) => x.color === "w" && !used.has(x.sans.join(" ")));
+      if (wl) { used.add(wl.sans.join(" ")); plan.push({ w: (2.4 + Math.abs(wl.d) / 15) * (wl.reach >= 0.3 ? 1 : 0.7), side: "b", t: `When you have Black, aim for ${seqText(wl.sans)}${seqName(wl.sans) ? ` (${seqName(wl.sans)})` : ""}.`, why: `As White they score only ${pt(score(wl.p))} there (${pl(wl.p.n, "game")}).${reachTxt(wl.reach)}`, line: wl.sans, color: "w" }); }
+    }
+    // their weapons
+    S.strongLines.slice(0, 3).forEach((x) => strong.push({ t: `Strong in ${seqName(x.sans) || seqText(x.sans)} as ${x.color === "w" ? "White" : "Black"}`, why: `${seqText(x.sans)}: ${pt(score(x.p))} in ${pl(x.p.n, "game")}.`, line: x.sans, color: x.color }));
+    S.weakLines.slice(0, 3).forEach((x) => weak.push({ t: `Weak in ${seqName(x.sans) || seqText(x.sans)} as ${x.color === "w" ? "White" : "Black"}`, why: `${seqText(x.sans)}: ${pt(score(x.p))} in ${pl(x.p.n, "game")}.`, line: x.sans, color: x.color }));
+    // 3. colours
+    if (S.w.n >= 10 && S.b.n >= 10) {
+      const d = score(S.w) - score(S.b);
+      if (d >= 12) { strong.push({ t: "Much stronger with White", why: `${pt(score(S.w))} with White, ${pt(score(S.b))} with Black.` }); weak.push({ t: "Weaker with Black", why: `${pt(score(S.b))} with Black.` }); }
+      else if (d <= -12) { strong.push({ t: "Much stronger with Black", why: `${pt(score(S.b))} with Black, ${pt(score(S.w))} with White.` }); weak.push({ t: "Weaker with White", why: `${pt(score(S.w))} with White.` }); }
+    }
+    const other = [];
+    // 4. game length
+    const [sh, md, lg] = S.len;
+    if (sh.p.n >= 8 && lg.p.n >= 8) {
+      const d = score(lg.p) - score(sh.p);
+      if (d <= -15) { other.push({ w: Math.abs(d) / 10, t: "Make it a long game.", why: `They score ${pt(score(sh.p))} in games under 25 moves but only ${pt(score(lg.p))} once a game goes past 40. Avoid wild early fights and keep playing.` }); weak.push({ t: "Long games", why: `${pt(score(lg.p))} in games over 40 moves.` }); strong.push({ t: "Quick, sharp games", why: `${pt(score(sh.p))} in games under 25 moves.` }); }
+      else if (d >= 15) { other.push({ w: d / 10, t: "Look for an early knockout.", why: `They score only ${pt(score(sh.p))} in games under 25 moves but ${pt(score(lg.p))} in long ones. Sharp openings and early attacks suit you.` }); weak.push({ t: "Short, sharp games", why: `${pt(score(sh.p))} in games under 25 moves.` }); strong.push({ t: "Long grinding games", why: `${pt(score(lg.p))} in games over 40 moves.` }); }
+    }
+    // 5. endgames and queen trades
+    if (S.eg.n >= 8 && S.noEg.n >= 8) {
+      const d = score(S.eg) - score(S.noEg);
+      if (d <= -10) { other.push({ w: Math.abs(d) / 9, t: "Trade pieces and go for an endgame.", why: `They score ${pt(score(S.eg))} in games that reach an endgame, against ${pt(score(S.noEg))} in the rest.` }); weak.push({ t: "Endgames", why: `${pt(score(S.eg))} when the game reaches an endgame.` }); }
+      else if (d >= 12) { other.push({ w: d / 10, t: "Keep pieces on the board.", why: `They're good in endgames (${pt(score(S.eg))}), so avoid early trades and look for chances in the middlegame.` }); strong.push({ t: "Endgames", why: `${pt(score(S.eg))} when the game reaches an endgame.` }); }
+    }
+    if (S.qEarly.n >= 8 && S.qKept.n >= 8) {
+      const d = score(S.qEarly) - score(S.qKept);
+      if (d <= -12) { other.push({ w: Math.abs(d) / 11, t: "Offer an early queen trade.", why: `With queens off by move 20 they score ${pt(score(S.qEarly))} (${pl(S.qEarly.n, "game")}), against ${pt(score(S.qKept))} otherwise.` }); weak.push({ t: "Early queen trades", why: `${pt(score(S.qEarly))} when queens come off by move 20.` }); }
+      else if (d >= 12) { strong.push({ t: "Queenless positions", why: `${pt(score(S.qEarly))} when queens come off by move 20.` }); }
+    }
+    // 6. the clock
+    if (S.clk.n >= 10) {
+      const t = share(S.clk.tt, S.clk.n);
+      if (t >= 30 || S.timeLoss >= 25) {
+        other.push({ w: Math.max(t / 12, S.timeLoss / 10), t: t >= 30 ? "Use the clock: they run short of time." : "Use the clock: they lose a lot of games on time.", why: `${t >= 30 ? `They got down to their last 10% of the clock in ${pt(t)} of games${S.lossN >= 5 ? `, and ${pt(S.timeLoss)} of their losses were on time` : ""}.` : `${pt(S.timeLoss)} of their losses were on time.`} Keep the position complicated, play your own moves at a steady pace, and don't give up when you're behind.` });
+        weak.push(t >= 30 ? { t: "Time trouble", why: `Short of time in ${pt(t)} of games.` } : { t: "Losing on time", why: `${pt(S.timeLoss)} of their losses were on time.` });
+      } else if (t <= 8 && S.timeWin >= 20) strong.push({ t: "Good with the clock", why: `Rarely short of time, and ${pt(S.timeWin)} of their wins are on time. Don't fall behind on the clock.` });
+    }
+    // 7. castling
+    if (S.castle.n >= 10) {
+      const lo = share(S.castle.long, S.castle.n), no = share(S.castle.none + S.castle.late, S.castle.n);
+      if (lo >= 25) other.push({ w: lo / 20, t: "Be ready for opposite-side castling.", why: `They castle queenside in ${pt(lo)} of games. Then it's a race: push the pawns in front of their king fast.` });
+      if (no >= 35) { other.push({ w: no / 22, t: "Attack their king before it's safe.", why: `In ${pt(no)} of games they hadn't castled by move 15. Open lines in the centre early.` }); weak.push({ t: "King left in the centre", why: `Not castled by move 15 in ${pt(no)} of games.` }); }
+    }
+    // 8. stronger and weaker opponents
+    if (S.str.n >= 8) { const v = vsRating(S.str); if (v >= 8) strong.push({ t: "Dangerous against stronger players", why: `They score ${Math.round(v)} points per 100 games more than their rating predicts against higher-rated opponents.` }); else if (v <= -8) weak.push({ t: "Struggles against stronger players", why: `${Math.round(-v)} points per 100 games below what their rating predicts.` }); }
+    if (S.weak.n >= 8) { const v = vsRating(S.weak); if (v <= -8) weak.push({ t: "Drops points against lower-rated players", why: `${Math.round(-v)} points per 100 games below the prediction: they can play carelessly against weaker opponents.` }); }
+    // 9. after a loss
+    if (S.P && S.P.after) { const aL = S.P.after.find((r) => /^After a loss/.test(r.label)); if (aL && aL.p.n >= 8 && score(aL.p) <= base - 10) { other.push({ w: (base - score(aL.p)) / 12, t: "Play them right after they lose.", why: `In the next game after a loss they score ${pt(score(aL.p))}, against ${pt(base)} usually. In an arena or match, that game is your best chance.` }); weak.push({ t: "Tilts after a loss", why: `${pt(score(aL.p))} in the game after a loss.` }); } }
+    // 10. Stockfish findings
+    const E2 = S.eng;
+    if (E2.n >= 5) {
+      const ph = Object.entries(E2.ph);
+      if (ph.length >= 2) {
+        const lo = ph.slice().sort((a, b) => a[1].acc - b[1].acc)[0], hi = ph.slice().sort((a, b) => b[1].acc - a[1].acc)[0];
+        if (hi[1].acc - lo[1].acc >= 6) {
+          const tip = { opening: ["Surprise them early.", `Their play is weakest in the opening (${pt(lo[1].acc)} accuracy against ${pt(hi[1].acc)} in the ${hi[0]}). A sideline they don't know can pay off.`],
+            middlegame: ["Make the middlegame complicated.", `Their accuracy falls in the middlegame (${pt(lo[1].acc)} against ${pt(hi[1].acc)} in the ${hi[0]}). Keep pieces on and create problems.`],
+            endgame: ["Head for an endgame.", `Their accuracy falls in endgames (${pt(lo[1].acc)} against ${pt(hi[1].acc)} in the ${hi[0]}). Simplify when it's safe.`] }[lo[0]];
+          other.push({ w: (hi[1].acc - lo[1].acc) / 4, t: tip[0], why: tip[1] });
+          weak.push({ t: `The ${lo[0]}`, why: `${pt(lo[1].acc)} accuracy (Stockfish, ${pl(lo[1].n, "game")}).` });
+          strong.push({ t: `The ${hi[0]}`, why: `${pt(hi[1].acc)} accuracy (Stockfish).` });
+        }
+      }
+      const th = Object.entries(E2.th).filter(([t]) => THEME_USE[t] && !/^missed|^free/.test(t)).sort((a, b) => b[1] - a[1])[0];
+      if (th && th[1] >= 3) { const u = THEME_USE[th[0]]; other.push({ w: 1 + th[1] / 3, t: u[1], why: `${u[0]}: it happened ${pl(th[1], "time")} in ${pl(E2.n, "checked game")}.` }); weak.push({ t: u[0], why: `${pl(th[1], "time")} in ${pl(E2.n, "game")} Stockfish checked.` }); }
+      if (E2.bad >= 6 && E2.tpKnown >= 5 && share(E2.tp, E2.bad) >= 40) other.push({ w: share(E2.tp, E2.bad) / 20, t: "Their mistakes come when the clock runs low.", why: `${pt(share(E2.tp, E2.bad))} of their big mistakes were made with little time left. A long, tense game plays into that.` });
+      if (E2.conv.n >= 4 && share(E2.conv.w, E2.conv.n) <= 60) { other.push({ w: (60 - share(E2.conv.w, E2.conv.n)) / 12 + 1, t: "Never give up against them.", why: `Even after getting a winning position, they only won ${E2.conv.w} of ${E2.conv.n} of those games.` }); weak.push({ t: "Converting wins", why: `Won ${E2.conv.w} of ${E2.conv.n} games where they were clearly winning.` }); }
+      if (E2.save.n >= 4 && share(E2.save.s, E2.save.n) >= 35) { other.push({ w: share(E2.save.s, E2.save.n) / 18, t: "Stay careful when you're winning.", why: `They saved ${E2.save.s} of ${E2.save.n} lost positions: they keep fighting and set traps.` }); strong.push({ t: "Fighting back", why: `Saved ${E2.save.s} of ${E2.save.n} lost positions.` }); }
+      if (E2.acc != null) (E2.acc >= 82 ? strong : E2.acc < 70 ? weak : []).push({ t: E2.acc >= 82 ? "Accurate play" : "Inaccurate play", why: `${pt(E2.acc)} average accuracy in ${pl(E2.n, "checked game")}; ${E2.blunders.toFixed(1)} blunders a game.` });
+    }
+    other.sort((a, b) => b.w - a.w);
+    // the best opening tip for each colour first, then the next strongest
+    plan.sort((a, b) => b.w - a.w);
+    const openTips = ["w", "b"].map((c) => plan.find((p) => p.side === c)).filter(Boolean);
+    plan.forEach((p) => { if (openTips.length < 3 && !openTips.includes(p)) openTips.push(p); });
+    openTips.sort((a, b) => (a.side === b.side ? b.w - a.w : a.side === "w" ? -1 : 1));
+    return { plan: openTips.concat(other.slice(0, Math.max(3, 6 - openTips.length))), strong: strong.slice(0, 6), weak: weak.slice(0, 6) };
+  }
+
+  /* --- screens */
+  const SITE_URL = (o) => (o.site === "lichess" ? `https://lichess.org/@/${encodeURIComponent(o.user)}` : `https://www.chess.com/member/${encodeURIComponent(o.user)}`);
+  const HOW_WORD = { checkmate: "Checkmate", resignation: "Resigned", time: "On time", abandoned: "Left the game", draw: "Draw", other: "Other" };
+  const ARCHE_WORD = { Gambiteer: "likes gambits", "Clock fighter": "often plays down to the clock", Attacker: "likes to attack", "Solid builder": "plays solid, quiet chess", "All-rounder": "no single style" };
+  const PH_WORD = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
+  let OP_SITE = null, OP_NOTE_T = 0;
+  const agoTxt = (t) => { if (!t) return ""; const d = Math.floor((Date.now() - t) / 86400000); return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); };
+  const initialOf = (o) => (oName(o).match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+  const sideWord = (c) => (c === "w" ? "White" : "Black");
+  const fmtDate = (d) => { const m = /^(\d{4})[.\-/](\d{2})[.\-/](\d{2})/.exec(d || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : d || ""; };
+
+  function renderOpponents() {
+    const id = curOppId();
+    $("#op-list").hidden = !!id; $("#op-detail").hidden = !id;
+    if (!id) { renderOppList(); return; }
+    const o = oppOf(id);
+    if (!o) { route = "opponents"; try { history.replaceState(null, "", "#opponents"); } catch (e) { /* sandboxed */ } $("#op-list").hidden = false; $("#op-detail").hidden = true; renderOppList(); return; }
+    if (OPV.id !== id) OPV = { id, tab: "plan", speed: null, xp: { color: "w", path: [] }, sheet: false };
+    renderOppDetail(o);
+  }
+  function renderOppList() {
+    const site = OP_SITE || gmSite();
+    $$("#op-site button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === site));
+    const inp = $("#op-user"); if (inp) inp.placeholder = `Their ${SITE_NAME[site]} username`;
+    const list = state.opps || [];
+    $("#op-cards").innerHTML = list.length ? list.map((o) => {
+      const facts = [o.rating ? `Rated ${o.rating}${o.speed && o.speed !== "all" ? ` in ${o.speed}` : ""}` : "", o.n ? pl(o.n, "game") : ""].filter(Boolean).join(" · ");
+      return `<div class="op-card"><h3><span class="op-av" aria-hidden="true">${esc(initialOf(o))}</span><a href="#opp-${esc(o.id)}">${esc(oName(o))}</a><span class="op-site">${esc(SITE_NAME[o.site] || "")}</span></h3>
+        ${facts ? `<p>${esc(facts)}</p>` : ""}<p>${o.score != null ? `Scores ${o.score}%` : ""}${o.arche ? ` · ${esc(ARCHE_WORD[o.arche] ? o.arche + ": " + ARCHE_WORD[o.arche] : o.arche)}` : ""}</p><p>Games updated ${esc(agoTxt(o.fetched))}</p>
+        <div class="row"><a class="btn sm" href="#opp-${esc(o.id)}">Open</a><button class="btn ghost sm" data-act="op-del" data-id="${esc(o.id)}">Remove</button></div></div>`;
+    }).join("") : `<p class="op-empty">No players yet. Type the username of someone you'll play soon: a club rival, a friend, or your next tournament opponent.</p>`;
+  }
+  function oppHead(o, C, S) {
+    const sp = C ? oppSpeeds(C).filter(([, n]) => n >= 5) : [];
+    const seg = sp.length > 1 ? `<span class="seg" role="group" aria-label="Time control">${[["all", "All"]].concat(sp.slice(0, 4).map(([s]) => [s, s[0].toUpperCase() + s.slice(1)])).map(([v, l]) => `<button data-act="op-speed" data-v="${esc(v)}" aria-pressed="${OPV.speed === v}">${esc(l)}</button>`).join("")}</span>` : "";
+    let sub = null;
+    if (S && S.n) {
+      const tr = S.ratingOld && S.rating ? S.rating - S.ratingOld : 0;
+      sub = [[S.rating ? `Rated ${S.rating}${OPV.speed !== "all" ? ` in ${OPV.speed}` : ""}${Math.abs(tr) >= 15 ? ` (${tr > 0 ? "up" : "down"} ${Math.abs(tr)} in a month)` : ""}` : "", S.rep && S.rep.arche ? `Style: ${S.rep.arche}${ARCHE_WORD[S.rep.arche] ? ` (${ARCHE_WORD[S.rep.arche]})` : ""}` : ""],
+        [`${pl(S.n, "game")} from ${fmtDate(S.from)} to ${fmtDate(S.to)}`]];
+    } else if (!C) sub = [["Reading their games..."]];
+    const subH = (sub || []).map((ln) => ln.filter(Boolean)).filter((ln) => ln.length).map((ln) => `<p>${ln.map((x) => `<span>${esc(x)}</span>`).join("")}</p>`).join("");
+    return `<span class="op-av big" aria-hidden="true">${esc(initialOf(o))}</span><div class="who"><h2>${esc(oName(o))} <span class="op-site">${esc(SITE_NAME[o.site] || "")}</span></h2>${subH}</div>
+      <div class="acts">${seg}<a class="btn ghost sm" href="${esc(SITE_URL(o))}" target="_blank" rel="noopener">Profile</a><button class="btn ghost sm" data-act="op-refresh">Update games</button><button class="btn ghost sm" data-act="op-del" data-id="${esc(o.id)}">Remove</button></div>`;
+  }
+  function renderOppDetail(o) {
+    const id = o.id, C = OPC.get(id), panes = $$("#op-detail .op-pane"), wrap = $("#op-sheet-wrap");
+    if (!C) {
+      $("#op-head").hidden = false; $("#op-head").innerHTML = oppHead(o, null, null);
+      $("#op-engbar").innerHTML = ""; $("#op-tabs").hidden = true; wrap.hidden = true;
+      panes.forEach((p) => (p.hidden = p.dataset.p !== "plan"));
+      $("#op-plan").innerHTML = `<p class="small">Reading their games...</p>`;
+      oppLoad(id).then((C2) => {
+        if (curOppId() !== id) return;
+        if (C2) { renderOpponents(); return; }
+        $("#op-plan").innerHTML = `<section class="panel"><h3>Their games aren't in this browser</h3><p>The downloaded games are kept only in the browser that scouted them (and are lost if its storage is cleared). Download them again to see the plan.</p><div class="row"><button class="btn" data-act="op-refresh">Download their games</button></div></section>`;
+      });
+      return;
+    }
+    if (!OPV.speed) OPV.speed = oppSpeed(C);
+    let S = oppStats(C, OPV.speed);
+    if (!S.n && OPV.speed !== "all") { OPV.speed = "all"; S = oppStats(C, "all"); }
+    $("#op-head").innerHTML = oppHead(o, C, S);
+    $("#op-head").hidden = OPV.sheet; $("#op-tabs").hidden = OPV.sheet; $("#op-engbar").hidden = OPV.sheet; wrap.hidden = !OPV.sheet;
+    if (OPV.sheet) { panes.forEach((p) => (p.hidden = true)); wrap.innerHTML = opSheetHtml(o, S); return; }
+    $$("#op-tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.t === OPV.tab));
+    panes.forEach((p) => (p.hidden = p.dataset.p !== OPV.tab));
+    oppEngBar();
+    if (OPV.tab === "plan") $("#op-plan").innerHTML = opPlanHtml(S, o);
+    else if (OPV.tab === "openings") { $("#op-open").innerHTML = opOpenHtml(S, o); opXpRender(); }
+    else if (OPV.tab === "habits") $("#op-habits").innerHTML = opHabitsHtml(S, o);
+    else if (OPV.tab === "mistakes") $("#op-mist").innerHTML = opMistHtml(S, o);
+    else if (OPV.tab === "vs") $("#op-vs").innerHTML = opVsHtml(S, o, C);
+    else if (OPV.tab === "notes") { const t = $("#op-note"); if (t && document.activeElement !== t) t.value = o.note || ""; }
+  }
+  const factList = (arr, up) => (arr.length ? `<ul class="op-facts ${up ? "up" : "down"}">${arr.map((f) => `<li><i aria-hidden="true">${up ? "▲" : "▼"}</i><span>${esc(f.t)}<small>${esc(f.why)}</small></span></li>`).join("")}</ul>` : `<p class="small">Nothing stands out yet.</p>`);
+  function opPrepHtml(S, o) {
+    const btn = (side) => {
+      const c = (state.custom || []).find((x) => x.id === prepId(o, side)), games = side === "w" ? S.B : S.W;
+      if (c) return `<a class="btn" href="#course-${esc(c.id)}">Practise: me as ${sideWord(side)}</a><button class="btn ghost sm" data-act="op-prep" data-side="${side}">Rebuild</button>`;
+      return `<button class="btn${side === "b" ? " ghost" : ""}" data-act="op-prep" data-side="${side}"${games.length < 5 ? ` disabled title="Not enough of their games with ${sideWord(side === "w" ? "b" : "w")}"` : ""}>Build: me as ${sideWord(side)}</button>`;
+    };
+    return `<section class="panel"><h3>Practise for the game</h3><p>A prep course with the lines you're most likely to meet against ${esc(oName(o))}${lastAnalysis ? ", using the moves you already play where you have them" : ""}. You train it like any other course.</p><div class="row">${btn("w")}${btn("b")}</div></section>`;
+  }
+  function opPlanHtml(S, o) {
+    const adv = oppAdvice(S, o), E2 = S.eng, nm = oName(o);
+    const kpi = `<div class="kpi"><div><b>${Math.round(score(S.all))}%</b><span>their score (won ${Math.round(winRate(S.all))}%)</span></div><div><b>${S.w.n ? Math.round(score(S.w)) + "%" : "-"}</b><span>with White (${pl(S.w.n, "game")})</span></div><div><b>${S.b.n ? Math.round(score(S.b)) + "%" : "-"}</b><span>with Black (${pl(S.b.n, "game")})</span></div><div><b>${E2.n && E2.acc != null ? Math.round(E2.acc) + "%" : "-"}</b><span>${E2.n ? `accuracy (${pl(E2.n, "game")} checked)` : "accuracy: not checked yet"}</span></div></div>
+      <p class="small">Score = points per 100 games: a win is 1 point, a draw half a point. "Won" is the share of games they won.</p>`;
+    const few = S.n < 30 ? `<p class="op-note-few small">Only ${pl(S.n, "game")} to go on, so treat these as hints rather than facts.</p>` : "";
+    const plan = adv.plan.length ? `<ol class="op-plan">${adv.plan.map((p) => `<li><b>${esc(p.t)}</b><small>${esc(p.why)}${p.line ? ` <button class="lnk" data-act="op-line" data-c="${p.color}" data-s="${esc(p.line.join(" "))}">Show on the board</button>` : ""}</small></li>`).join("")}</ol>` : `<p>Not enough games to build a plan yet. Try downloading more of their games.</p>`;
+    return `${kpi}<section class="panel"><h3>How to beat ${esc(nm)}</h3>${few}${plan}${!E2.n ? `<p class="small">Stockfish adds their typical mistakes to this plan once it has checked some of their games.</p>` : ""}</section>
+      <div class="op-two"><section class="panel"><h3>What they do well</h3>${factList(adv.strong, true)}</section><section class="panel"><h3>Where they struggle</h3>${factList(adv.weak, false)}</section></div>${opPrepHtml(S, o)}`;
+  }
+  // a small table: move or opening, how often, their score, how often they won, games
+  function opTable(head, rows, tot) {
+    rows = rows.filter(([, p]) => p.n);
+    if (!rows.length) return `<p class="small">No games.</p>`;
+    return `<div class="scroll"><table class="op-t"><thead><tr><th>${esc(head)}</th><th><span class="lg">How often</span><span class="sm">Often</span></th><th><span class="lg">Their score</span><span class="sm">Score</span></th><th><span class="lg">They won</span><span class="sm">Won</span></th><th>Games</th></tr></thead><tbody>${rows.map(([k, p]) =>
+      `<tr><td>${esc(k)}</td><td>${Math.round(share(p.n, tot))}%</td><td>${Math.round(score(p))}%</td><td>${Math.round(winRate(p))}%</td><td>${p.n}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  function opSplit(rows, tot, pre) {
+    const top = rows.slice(0, 4).filter(([, p]) => share(p.n, tot) >= 3), rest = 100 - top.reduce((t, [, p]) => t + share(p.n, tot), 0);
+    const parts = top.map(([m, p]) => [`${pre}${m}`, share(p.n, tot), score(p)]).concat(rest >= 3 ? [["Other", rest, null]] : []);
+    return `<div class="op-split" role="img" aria-label="${esc(parts.map(([l, s]) => `${l} ${Math.round(s)}%`).join(", "))}">${parts.map(([l, s, sc]) => `<span style="flex:${s.toFixed(1)}" title="${esc(`${l}: ${Math.round(s)}% of games${sc != null ? `, their score ${Math.round(sc)}%` : ""}`)}">${s >= 12 ? `${esc(l)} ${Math.round(s)}%` : ""}</span>`).join("")}</div>`;
+  }
+  function opLineRows(arr, good) {
+    if (!arr.length) return `<p class="small">${good ? "No line stands out as their best." : "No line stands out as a weak spot."}</p>`;
+    return arr.map((x) => `<div class="op-ex"><p><b>${esc(seqText(x.sans))}</b>${seqName(x.sans) ? ` <small>${esc(seqName(x.sans))}</small>` : ""}<br><small>They have ${sideWord(x.color)} · their score ${Math.round(score(x.p))}% in ${pl(x.p.n, "game")} (${x.d > 0 ? "+" : "−"}${Math.abs(Math.round(x.d))} on their usual)</small></p><button class="btn ghost sm" data-act="op-line" data-c="${x.color}" data-s="${esc(x.sans.join(" "))}">Show</button></div>`).join("");
+  }
+  function opOpenHtml(S, o) {
+    const W = S.W.length, B = S.B.length;
+    const facedRows = S.faced.slice(0, 4).filter(([, p]) => p.n >= 3).map(([m, p]) => {
+      const rs = (S.replies[m] || []).slice(0, 3);
+      return `<li><b>Against 1.${esc(m)}</b> <small>(${pl(p.n, "game")}, their score ${Math.round(score(p))}%)</small><br>${rs.map(([r, q]) => `1...${esc(r)} ${Math.round(share(q.n, p.n))}% <small>(score ${Math.round(score(q))}%)</small>`).join(" · ")}</li>`;
+    }).join("");
+    return `<section class="panel"><h3>When they have White</h3>${W ? `${opSplit(S.first, W, "1.")}<p class="small">Their first move in ${pl(W, "game")} with White.</p>${opTable("First move", S.first.slice(0, 5).map(([m, p]) => ["1." + m, p]), W)}<h4>Their White openings</h4>${opTable("Opening", S.famW.slice(0, 8), W)}` : `<p class="small">No games with White.</p>`}</section>
+      <section class="panel"><h3>When they have Black</h3>${B ? `<p class="small">What they answer to each first move (${pl(B, "game")} with Black).</p><ul class="plain op-ans">${facedRows || "<li>Too few games to tell.</li>"}</ul><h4>Their Black openings</h4>${opTable("Opening", S.famB.slice(0, 8), B)}` : `<p class="small">No games with Black.</p>`}</section>
+      <div class="op-two"><section class="panel"><h3>Lines that hurt them</h3><p class="small">Where their score drops well below their usual. Aim for these.</p>${opLineRows(S.weakLines.slice(0, 5), false)}</section><section class="panel"><h3>Their best weapons</h3><p class="small">Lines where they score well above their usual. Be ready, or avoid them.</p>${opLineRows(S.strongLines.slice(0, 5), true)}</section></div>`;
+  }
+  // the explorer: every position from their games with the selected colour
+  function opXpNext() {
+    const C = OPC.get(OPV.id); if (!C) return { here: [], next: [] };
+    const S = oppStats(C, OPV.speed), games = OPV.xp.color === "w" ? S.W : S.B, p = OPV.xp.path, n = p.length;
+    const here = games.filter((g) => g.sans.length >= n && p.every((s, i) => g.sans[i] === s));
+    const nx = new Map();
+    here.forEach((g) => { const s2 = g.sans[n]; if (!s2) return; if (!nx.has(s2)) nx.set(s2, perf()); addPerf(nx.get(s2), g); });
+    return { here, next: [...nx.entries()].sort((a, b) => b[1].n - a[1].n) };
+  }
+  function opXpRender() {
+    if (!OB || OPV.tab !== "openings") return;
+    const { here, next } = opXpNext(), X = OPV.xp;
+    const b = new E.Board(); let last = null;
+    for (const s2 of X.path) { const m = moveFromSan(b, s2); if (!m) break; last = [m[0], m[1]]; b.push(m); }
+    OB.interactive = true; OB.set(b, X.color === "w" ? "b" : "w", last, {});
+    const name = seqName(X.path), tot = perf(); here.forEach((g) => addPerf(tot, g));
+    const theirs = (X.path.length % 2 === 0) === (X.color === "w");
+    $$("#op-xp-col button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === X.color));
+    $("#op-xp-path").innerHTML = X.path.length ? `${esc(seqText(X.path))}${name ? ` <small>- ${esc(name)}</small>` : ""}` : "Starting position";
+    $("#op-xp-sum").textContent = here.length ? `${pl(here.length, "game")} reached this position: their score ${Math.round(score(tot))}% (won ${tot.w}, drew ${tot.d}, lost ${tot.l}). ${theirs ? "Their moves here:" : "What their opponents played here:"}` : "None of their games reached this position.";
+    $("#op-xp-rows").innerHTML = next.length ? next.slice(0, 14).map(([s2, p]) => {
+      const w = 100 * p.w / p.n, d = 100 * p.d / p.n, l = 100 - w - d;
+      return `<li><button class="xrow" data-act="op-xp-go" data-s="${esc(s2)}"><b>${esc(s2)}</b><span class="nm">${p.n}</span><span class="wdl" title="They won ${p.w}, drew ${p.d}, lost ${p.l}"><i class="w" style="width:${w.toFixed(1)}%"></i><i class="d" style="width:${d.toFixed(1)}%"></i><i class="l" style="width:${l.toFixed(1)}%"></i></span><span class="sc">${Math.round(score(p))}%</span></button></li>`;
+    }).join("") : `<li class="empty">No more moves from their games here.</li>`;
+  }
+  function opXpMove(m) {
+    const b = OB.board, san = b.san(m), { next } = opXpNext();
+    const hit = next.find(([s2]) => E.cleanSan(s2) === E.cleanSan(san));
+    if (hit) { OPV.xp.path.push(hit[0]); moveSound(b, m); }
+    else { OB.flash("no"); toast(`${san} never came up in their games here. Try one of the listed moves.`); }
+    opXpRender();
+  }
+  function opHabitsHtml(S, o) {
+    const base = score(S.all), R = (label, p) => ({ label, p, acc: [] }), rows = (arr, byR) => ptRows(arr.filter((r) => r.p.n), base, byR, true);
+    const part = (h, intro, body) => `<section class="panel"><h3>${h}</h3>${intro ? `<p class="small">${intro}</p>` : ""}${body}</section>`;
+    const ends = (list, tot) => (tot ? `<ul class="plain">${list.slice(0, 4).map(([k, p]) => `<li>${esc(HOW_WORD[k] || k)}: <b>${Math.round(share(p.n, tot))}%</b></li>`).join("")}</ul>` : `<p class="small">None.</p>`);
+    const ck = S.clk, cs = S.castle, out = [];
+    out.push(part("How long their games last", "The tick on each bar is their usual score; a red bar is below it.", rows(S.len.map((x) => R(x.label, x.p)))));
+    out.push(part("Endgames and queen trades", "", rows([R("Queens off by move 20", S.qEarly), R("Queens stay on", S.qKept), R("Reached an endgame", S.eg), R("No endgame", S.noEg)])));
+    out.push(part("Against stronger and weaker players", "Opponent's rating compared with theirs. The tick is what the ratings predicted.", S.P ? rows(S.P.opp, true) : rows([R("Rated 100+ higher", S.str), R("Within 100", S.even), R("Rated 100+ lower", S.weak)], true)));
+    out.push(part("The clock", ck.n >= 5 ? `They got down to the last 10% of their clock in <b>${Math.round(share(ck.tt, ck.n))}%</b> of games.${S.lossN ? ` ${Math.round(S.timeLoss)}% of their losses and ${Math.round(S.timeWin)}% of their wins were on time.` : ""}` : "These games don't carry clock times.", ck.n >= 5 ? rows([R("Got short of time", ck.ttP), R("Kept enough time", ck.okP)]) : ""));
+    out.push(`<div class="op-two">${part("How they win", "", ends(S.howW, S.winN))}${part("How they lose", "", ends(S.howL, S.lossN))}</div>`);
+    if (cs.n >= 5) out.push(part("Castling", `In ${pl(cs.n, "game")} of 15 moves or more:`, `<ul class="plain"><li>Castle kingside: <b>${Math.round(share(cs.short, cs.n))}%</b></li><li>Castle queenside: <b>${Math.round(share(cs.long, cs.n))}%</b></li><li>Not castled by move 15: <b>${Math.round(share(cs.none + cs.late, cs.n))}%</b></li></ul>`));
+    if (S.P) {
+      out.push(part("Mood", "How they do depending on the game before (games less than half an hour apart count as one sitting).", rows(S.P.after)));
+      out.push(part("Time of day", "When they start a game, in your time zone. Useful for arenas and online events.", rows(S.P.blocks)));
+    }
+    return out.join("");
+  }
+  function opMistHtml(S, o) {
+    const E2 = S.eng, nm = oName(o);
+    if (!E2.n) return `<section class="panel"><h3>Where they go wrong</h3><p>Stockfish hasn't checked any of their games yet. It goes through every move and marks the mistakes, so you can see what kind of errors they make, and when.</p><div class="row"><button class="btn" data-act="op-eng" data-n="20">Check their last ${Math.min(20, S.n)} games</button></div></section>`;
+    const r1 = (x) => (x == null ? "-" : x.toFixed(1));
+    const kpi = `<div class="kpi"><div><b>${E2.acc != null ? Math.round(E2.acc) + "%" : "-"}</b><span>average accuracy</span></div><div><b>${r1(E2.blunders)}</b><span>blunders per game</span></div><div><b>${Math.round(E2.withBlunder)}%</b><span>of games with a blunder</span></div><div><b>${E2.firstErr != null ? Math.round(E2.firstErr) : "-"}</b><span>move of their first slip, on average</span></div></div>`;
+    const few = E2.n < 8 ? `<p class="small">Based on ${pl(E2.n, "game")} so far: check more of their games for a clearer picture.</p>` : "";
+    const ph = ["opening", "middlegame", "endgame"].filter((p) => E2.ph[p]);
+    const phases = ph.length ? `<ul class="ptr op-acc"><li class="ptr-h" aria-hidden="true"><span></span><span>Accuracy</span><b>Acc.</b><b></b><small>Games</small></li>${ph.map((p) => `<li><span class="l">${PH_WORD[p]}</span><span class="bar"><i style="width:${E2.ph[p].acc.toFixed(0)}%"></i></span><b>${Math.round(E2.ph[p].acc)}%</b><b></b><small>${E2.ph[p].n}</small></li>`).join("")}</ul>` : `<p class="small">Not enough moves in each part of the game yet.</p>`;
+    const th = Object.entries(E2.th).filter(([t]) => THEME_USE[t]).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const themes = th.length ? `<ul class="op-facts down">${th.map(([t, n]) => `<li><i aria-hidden="true">▼</i><span>${esc(THEME_USE[t][0])} <b>(${pl(n, "time")})</b><small>${esc(THEME_USE[t][1])}</small></span></li>`).join("")}</ul>` : `<p class="small">No big mistakes found in these games.</p>`;
+    const more = [];
+    if (E2.conv.n) more.push(`Got a winning position in ${pl(E2.conv.n, "game")} and won ${E2.conv.w} of them.`);
+    if (E2.save.n) more.push(`Were lost in ${pl(E2.save.n, "game")} and still saved ${E2.save.s}.`);
+    if (E2.bad && E2.tpKnown) more.push(E2.tp ? `${E2.tp} of their ${pl(E2.bad, "big mistake")} came with little time left on the clock.` : `None of their ${pl(E2.bad, "big mistake")} came with little time left: the clock isn't what makes them slip.`);
+    if (E2.book != null) more.push(`They leave known opening theory around move ${Math.round(E2.book)}.`);
+    const worst = E2.worst.length ? E2.worst.map((w) => {
+      const g = w.g, opp = g.color === "w" ? g.black : g.white;
+      return `<div class="op-ex"><p><b>${esc(mvLabel(g.sans, w.k))}</b> <span class="res r-L">${esc(RVW.LABEL[w.cls] || w.cls)}</span>${w.best ? ` <small>better was ${esc(w.best)}</small>` : ""}<br><small>${esc(PH_WORD[w.phase] || "")} · against ${esc(opp)}${g.date ? ", " + esc(fmtDate(g.date)) : ""}${w.th && THEME_USE[w.th] ? " · " + esc(THEME_USE[w.th][0].replace(/^They /, "").replace(/^./, (c) => c.toUpperCase())) : ""}</small></p><button class="btn ghost sm" data-act="op-game" data-g="${esc(gidOf(g))}" data-k="${w.k}">Show</button></div>`;
+    }).join("") : `<p class="small">No big mistakes found.</p>`;
+    return `${kpi}${few}<div class="op-two"><section class="panel"><h3>Accuracy by part of the game</h3>${phases}</section><section class="panel"><h3>The mistakes they make</h3>${themes}</section></div>
+      ${more.length ? `<section class="panel"><h3>More from Stockfish</h3><ul class="plain">${more.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></section>` : ""}
+      <section class="panel"><h3>Their worst moves</h3><p class="small">Open one to see the position before ${esc(nm)}'s move.</p>${worst}</section>`;
+  }
+  // you against them: games you've played each other, how your openings meet theirs, and a side-by-side comparison
+  function opVsHtml(S, o, C) {
+    const meU = String((state.settings.users || {})[o.site] || (lastAnalysis ? lastAnalysis.an.user : "") || "").toLowerCase(), nm = oName(o);
+    const seen = new Set(), h2h = [];
+    const add = (g, mine) => { const k = [g.date, g.time, g.plies].join("|"); if (seen.has(k)) return; seen.add(k); h2h.push({ g, myColor: mine ? g.color : g.color === "w" ? "b" : "w", myRes: mine ? g.res : g.res === "W" ? "L" : g.res === "L" ? "W" : "D" }); };
+    if (meU) C.an.games.forEach((g) => { if ((g.color === "w" ? g.black : g.white).toLowerCase() === meU) add(g, false); });
+    if (lastAnalysis) lastAnalysis.an.games.forEach((g) => { if ((g.color === "w" ? g.black : g.white).toLowerCase() === o.user.toLowerCase()) add(g, true); });
+    h2h.sort((a, b) => byNewest(a.g, b.g));
+    const out = [];
+    if (h2h.length) {
+      const w = h2h.filter((x) => x.myRes === "W").length, d = h2h.filter((x) => x.myRes === "D").length, l = h2h.length - w - d;
+      out.push(`<section class="panel"><h3>Your games against ${esc(nm)}</h3><p>You've played ${pl(h2h.length, "game")}: <b>won ${w}, drew ${d}, lost ${l}</b>.</p><div class="scroll"><table class="stack op-t"><thead><tr><th>Date</th><th>You had</th><th>Result</th><th>Opening</th><th></th></tr></thead><tbody>${h2h.slice(0, 10).map((x) =>
+        `<tr><td>${esc(fmtDate(x.g.date) || "-")}</td><td>${sideWord(x.myColor)}</td><td><span class="res r-${x.myRes}">${x.myRes === "W" ? "Win" : x.myRes === "L" ? "Loss" : "Draw"}</span></td><td>${esc(familyOf(x.g.op))}</td><td><button class="btn ghost sm" data-act="op-h2h" data-g="${esc(gidOf(x.g))}" data-me="${x.myColor}">Review</button></td></tr>`).join("")}</tbody></table></div></section>`);
+    } else out.push(`<section class="panel"><h3>Your games against ${esc(nm)}</h3><p>${meU ? `None of these games are between you and ${esc(nm)}.` : "Get your own games on My games, then games between you two show up here."}</p></section>`);
+    if (!lastAnalysis) {
+      out.push(`<section class="panel"><h3>Your openings against theirs</h3><p>Get your own games on My games to see how your openings meet theirs, and who's stronger where.</p><div class="row"><a class="btn" href="#games">Get my games</a></div></section>`);
+      return out.join("") + opPrepHtml(S, o);
+    }
+    const mineAll = lastAnalysis.an.games, sameSp = OPV.speed !== "all" ? mineAll.filter((g) => g.speed === OPV.speed) : mineAll, mine = sameSp.length >= 20 ? sameSp : mineAll;
+    const top = (arr, f) => { const m = new Map(); arr.forEach((g) => { const k = f(g); if (k) m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1])[0] || null; };
+    const pf = (arr) => { const p = perf(); arr.forEach((g) => addPerf(p, g)); return p; };
+    const meet = [];
+    const myW = mine.filter((g) => g.color === "w"), myFirst = top(myW, (g) => g.sans[0]);
+    if (myFirst) {
+      const m1 = myFirst[0], vs = S.B.filter((g) => g.sans[0] === m1), rep = top(vs, (g) => g.sans[1]);
+      if (vs.length >= 3 && rep) {
+        const theirP = pf(vs.filter((g) => g.sans[1] === rep[0])), myP = pf(myW.filter((g) => g.sans[0] === m1 && g.sans[1] === rep[0]));
+        meet.push(`<li><b>You have White:</b> you usually open 1.${esc(m1)} (${Math.round(share(myFirst[1], myW.length))}% of your White games). They answer 1...${esc(rep[0])} in ${Math.round(share(rep[1], vs.length))}% of games and score ${Math.round(score(theirP))}% with it.${myP.n >= 3 ? ` You score ${Math.round(score(myP))}% when opponents play 1...${esc(rep[0])} (${pl(myP.n, "game")}).` : ` You've rarely faced 1...${esc(rep[0])} yourself: worth a look before the game.`}</li>`);
+      } else meet.push(`<li><b>You have White:</b> you usually open 1.${esc(m1)}, which they've rarely faced in these games. That alone can take them out of their comfort zone.</li>`);
+    }
+    const myB = mine.filter((g) => g.color === "b"), f0 = S.first[0];
+    if (f0) {
+      const myVs = myB.filter((g) => g.sans[0] === f0[0]), myRep = top(myVs, (g) => g.sans[1]);
+      if (myRep) {
+        const theirP = pf(S.W.filter((g) => g.sans[0] === f0[0] && g.sans[1] === myRep[0])), myP = pf(myVs.filter((g) => g.sans[1] === myRep[0]));
+        meet.push(`<li><b>You have Black:</b> they open 1.${esc(f0[0])} in ${Math.round(share(f0[1].n, S.W.length))}% of their White games. You usually answer 1...${esc(myRep[0])}${myP.n >= 3 ? ` and score ${Math.round(score(myP))}% with it` : ""}.${theirP.n >= 3 ? ` They score ${Math.round(score(theirP))}% against 1...${esc(myRep[0])} (${pl(theirP.n, "game")}).` : ` They've rarely met 1...${esc(myRep[0])}.`}</li>`);
+      } else meet.push(`<li><b>You have Black:</b> they open 1.${esc(f0[0])} in ${Math.round(share(f0[1].n, S.W.length))}% of their White games, and you have few games against it. Their Openings tab shows what works against them.</li>`);
+    }
+    out.push(`<section class="panel"><h3>Your openings against theirs</h3>${meet.length ? `<ul class="plain op-meet">${meet.join("")}</ul>` : `<p class="small">Not enough games to compare.</p>`}</section>`);
+    // side by side
+    const T = (arr) => {
+      const p = pf(arr), w = pf(arr.filter((g) => g.color === "w")), b = pf(arr.filter((g) => g.color === "b"));
+      const sh = pf(arr.filter((g) => g.plies < 50)), lg = pf(arr.filter((g) => g.plies > 80));
+      const losses = arr.filter((g) => g.res === "L"), r = arr.slice().sort(byNewest)[0];
+      return { rating: r ? r.r : 0, p, w, b, sh, lg, tl: losses.length >= 5 ? share(losses.filter((g) => g.how === "time").length, losses.length) : null };
+    };
+    const me = T(mine), them = T(S.games);
+    const accs = REV.list.filter((r) => r.me && r.acc && r.acc[r.me] != null).slice(0, 60).map((r) => r.acc[r.me]);
+    const myAcc = accs.length >= 5 ? accs.reduce((a, b) => a + b, 0) / accs.length : null, thAcc = S.eng.n >= 5 ? S.eng.acc : null;
+    const sc = (p) => (p.n >= 5 ? score(p) : null);
+    const rowsT = [["Rating", me.rating || null, them.rating || null, 25, false, (v) => v], ["Score", sc(me.p), sc(them.p), 4, false], ["With White", sc(me.w), sc(them.w), 4, false], ["With Black", sc(me.b), sc(them.b), 4, false],
+      ["Games under 25 moves", sc(me.sh), sc(them.sh), 5, false], ["Games over 40 moves", sc(me.lg), sc(them.lg), 5, false], ["Losses on time", me.tl, them.tl, 8, true], ["Accuracy (Stockfish)", myAcc, thAcc, 3, false]];
+    const fmt = (v, f) => (v == null ? "-" : f ? String(Math.round(f(v))) : Math.round(v) + "%");
+    const edge = (a, b, gap, lowGood) => (a == null || b == null ? "" : Math.abs(a - b) < gap ? "Even" : (a > b) !== lowGood ? "You" : "Them");
+    out.push(`<section class="panel"><h3>Side by side</h3><p class="small">Your games ${mine === sameSp && OPV.speed !== "all" ? `in ${esc(OPV.speed)} ` : ""}against theirs. Scores are points per 100 games; "Edge" shows who's clearly ahead.</p><div class="scroll"><table class="op-t op-cmp"><thead><tr><th>What</th><th>You</th><th>${esc(nm)}</th><th>Edge</th></tr></thead><tbody>${rowsT.map(([l, a, b, gap, low, f]) =>
+      `<tr><td>${esc(l)}</td><td>${fmt(a, f)}</td><td>${fmt(b, f)}</td><td>${edge(a, b, gap, low)}</td></tr>`).join("")}</tbody></table></div>${S.eng.n < 5 || !myAcc ? `<p class="small">Accuracy needs Stockfish to check at least 5 games of each of you.</p>` : ""}</section>`);
+    return out.join("") + opPrepHtml(S, o);
+  }
+
+  /* --- prep course: the lines they actually play, with your moves where you have them */
+  const prepId = (o, side) => "prep-" + side + "-" + hash(o.id);
+  function oppPrep(id, side) {
+    const o = oppOf(id), C = OPC.get(id); if (!o || !C) return;
+    const S = oppStats(C, OPV.speed || oppSpeed(C)), games = side === "w" ? S.B : S.W, nm = oName(o);
+    if (games.length < 5) { toast(`Not enough of their games with ${sideWord(side === "w" ? "b" : "w")} for a course.`); return; }
+    const myGames = lastAnalysis ? lastAnalysis.an.games.filter((g) => g.color === side) : [];
+    // the game plan's lines for this colour lead; elsewhere your usual moves, else the moves they score worst against
+    const planPaths = oppAdvice(S, o).plan.filter((p) => p.side === side && p.line).map((p) => p.line);
+    const at = (arr, path) => arr.filter((g) => g.sans.length > path.length && path.every((s, i) => g.sans[i] === s));
+    const nextOf = (path) => { const m = new Map(); at(games, path).forEach((g) => { const s = g.sans[path.length]; if (!m.has(s)) m.set(s, perf()); addPerf(m.get(s), g); }); return [...m.entries()].sort((a, b) => b[1].n - a[1].n); };
+    let usedMine = 0, usedWeak = 0, usedPlan = 0;
+    const myMove = (path, nx) => {
+      const pp = planPaths.find((l) => l.length > path.length && path.every((s, i) => l[i] === s));
+      if (pp && nx.some(([s]) => s === pp[path.length])) { usedPlan++; return pp[path.length]; }
+      const m = new Map(); at(myGames, path).forEach((g) => { const s = g.sans[path.length]; m.set(s, (m.get(s) || 0) + 1); });
+      const t = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (t && t[1] >= 2 && nx.some(([s, p]) => s === t[0] && p.n >= 2)) { usedMine++; return t[0]; }
+      const bad = nx.filter(([, p]) => p.n >= 3 && score(p) <= 50).sort((a, b) => score(a[1]) - score(b[1]))[0];
+      if (bad) { usedWeak++; return bad[0]; }
+      return t && t[1] >= 2 ? t[0] : nx[0][0];
+    };
+    const lines = [];
+    const walk = (path, budget) => {
+      if (path.length >= 14 || lines.length >= 12) { lines.push(path); return; }
+      const nx = nextOf(path), tot = nx.reduce((t, [, p]) => t + p.n, 0);
+      if (!nx.length || tot < 3) { lines.push(path); return; }
+      if ((path.length % 2 === 0) === (side === "w")) { walk(path.concat(myMove(path, nx)), budget); return; }
+      const ch = nx.filter(([, p]) => p.n >= 3 && p.n / tot >= 0.15).slice(0, Math.max(1, Math.min(3, budget)));
+      if (!ch.length) { lines.push(path); return; }
+      let left = budget;
+      ch.forEach(([mv, p], i) => { const bb = i === ch.length - 1 ? left : Math.max(1, Math.round(budget * p.n / tot)); left = Math.max(1, left - bb); walk(path.concat(mv), Math.max(1, bb)); });
+    };
+    walk([], 8);
+    const out = [];
+    for (const sq of lines) { const t = sq.slice(); while (t.length > 1 && (t.length % 2 === 1) !== (side === "w")) t.pop(); if (t.length && !out.some((x) => x.join(" ") === t.join(" "))) out.push(t); }
+    for (let i = out.length - 1; i >= 0; i--) { const k = out[i].join(" ") + " "; if (out.some((x, j) => j !== i && x.join(" ").startsWith(k))) out.splice(i, 1); }
+    if (!out.length) { toast("Their games are too varied to build a course from."); return; }
+    const cid = prepId(o, side), name = `vs ${nm} (as ${sideWord(side)})`;
+    const c = { id: cid, custom: true, db: true, prep: o.id, name, side, kind: "repertoire", level: "Opponent prep", tags: ["prep"], fam: name, raw: lines.map((x) => x.join(" ")),
+      pblurb: `Built from ${nm}'s games: the lines they play most when they have ${sideWord(side === "w" ? "b" : "w")}, with ${[usedPlan ? "the moves from your game plan" : "", usedMine ? "your usual moves where you have them" : "", "the moves they score worst against"].filter(Boolean).join(", then ")}.` };
+    dbLines(c, out, false);
+    const had = (state.custom || []).some((x) => x.id === cid);
+    state.custom = (state.custom || []).filter((x) => x.id !== cid);
+    saveCustom(c, true); touch(); rebuildCourses(); finishCourse(c.id);
+    toast(`${had ? "Rebuilt" : "Built"} "${name}": ${pl(c.lines.length, "line")}${usedPlan ? ", following your game plan" : usedWeak ? `, ${pl(usedWeak, "move")} picked where they score worst` : ""}.`);
+    go("course-" + c.id);
+  }
+
+  /* --- one-page prep sheet */
+  function opSheetParts(S, o) {
+    const adv = oppAdvice(S, o), nm = oName(o), W = S.W.length, B = S.B.length;
+    const fams = (rows, tot) => rows.slice(0, 3).filter(([, p]) => p.n >= 2).map(([f, p]) => `${f} ${Math.round(share(p.n, tot))}% (score ${Math.round(score(p))}%)`);
+    const whiteYou = [], blackYou = [];
+    S.faced.slice(0, 2).filter(([, p]) => p.n >= 3).forEach(([m, p]) => { const rs = (S.replies[m] || []).slice(0, 2); if (rs.length) whiteYou.push(`Against 1.${m}: ${rs.map(([r, q]) => `1...${r} ${Math.round(share(q.n, p.n))}%`).join(", ")}`); });
+    if (fams(S.famB, B).length) whiteYou.push(`Their Black openings: ${fams(S.famB, B).join("; ")}`);
+    S.weakLines.filter((x) => x.color === "b").slice(0, 1).forEach((x) => whiteYou.push(`Aim for ${seqText(x.sans)}: they score ${Math.round(score(x.p))}%`));
+    if (W) blackYou.push(`They open ${S.first.slice(0, 3).map(([m, p]) => `1.${m} ${Math.round(share(p.n, W))}%`).join(", ")}`);
+    if (fams(S.famW, W).length) blackYou.push(`Their White openings: ${fams(S.famW, W).join("; ")}`);
+    S.weakLines.filter((x) => x.color === "w").slice(0, 1).forEach((x) => blackYou.push(`Aim for ${seqText(x.sans)}: they score ${Math.round(score(x.p))}%`));
+    const meta = [SITE_NAME[o.site], S.rating ? `rated ${S.rating}${OPV.speed !== "all" ? ` (${OPV.speed})` : ""}` : "", `${pl(S.n, "game")} from ${fmtDate(S.from)} to ${fmtDate(S.to)}`, S.eng.n ? `Stockfish checked ${S.eng.n}` : ""].filter(Boolean).join(" · ");
+    return { adv, nm, whiteYou, blackYou, meta };
+  }
+  function opSheetHtml(o, S) {
+    const P = opSheetParts(S, o), li = (arr) => (arr.length ? `<ul>${arr.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="meta">Too few games.</p>`);
+    const fl = (arr) => (arr.length ? `<ul>${arr.map((f) => `<li><b>${esc(f.t)}</b>: ${esc(f.why)}</li>`).join("")}</ul>` : `<p class="meta">Nothing stands out.</p>`);
+    return `<div class="row"><button class="btn ghost sm" data-act="op-sheet-close">&larr; Back</button><button class="btn sm" data-act="op-print">Print</button><button class="btn ghost sm" data-act="op-copy">Copy as text</button></div>
+      <article class="op-sheet" id="op-sheet"><h2>${esc(P.nm)}</h2><p class="meta">${esc(P.meta)}</p>
+      <h3>Game plan</h3>${P.adv.plan.length ? `<ol>${P.adv.plan.map((p) => `<li><b>${esc(p.t)}</b> ${esc(p.why)}</li>`).join("")}</ol>` : `<p class="meta">Too few games for a plan.</p>`}
+      <div class="cols"><div><h3>When you have White</h3>${li(P.whiteYou)}</div><div><h3>When you have Black</h3>${li(P.blackYou)}</div></div>
+      <div class="cols"><div><h3>Their strengths</h3>${fl(P.adv.strong)}</div><div><h3>Their weak spots</h3>${fl(P.adv.weak)}</div></div>
+      ${o.note ? `<h3>Your notes</h3><p>${esc(o.note).replace(/\n/g, "<br>")}</p>` : ""}<p class="meta" style="margin-top:14px">Opening Gym prep sheet, ${esc(new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }))}</p></article>`;
+  }
+  function opSheetText(o, S) {
+    const P = opSheetParts(S, o), L = [];
+    L.push(`${P.nm} - prep sheet`, P.meta, "", "GAME PLAN");
+    P.adv.plan.forEach((p, i) => L.push(`${i + 1}. ${p.t} ${p.why}`));
+    L.push("", "WHEN YOU HAVE WHITE"); P.whiteYou.forEach((t) => L.push(`- ${t}`));
+    L.push("", "WHEN YOU HAVE BLACK"); P.blackYou.forEach((t) => L.push(`- ${t}`));
+    L.push("", "THEIR STRENGTHS"); P.adv.strong.forEach((f) => L.push(`- ${f.t}: ${f.why}`));
+    L.push("", "THEIR WEAK SPOTS"); P.adv.weak.forEach((f) => L.push(`- ${f.t}: ${f.why}`));
+    if (o.note) L.push("", "YOUR NOTES", o.note);
+    return L.join("\n");
+  }
+  function opPrint() {
+    const h = document.documentElement, off = () => { h.classList.remove("op-printing"); window.removeEventListener("afterprint", off); };
+    h.classList.add("op-printing"); window.addEventListener("afterprint", off);
+    try { window.print(); } catch (e) { off(); toast("Printing isn't available here. Use Copy as text instead."); }
+  }
+  async function oppFromFiles(inp) {
+    const files = Array.from(inp.files || []); if (!files.length) return;
+    const site = inp.dataset.site || OP_SITE || gmSite(), u = (inp.dataset.u || ($("#op-user") ? $("#op-user").value : "") || "").trim();
+    if (!u) { inp.value = ""; toast("Type their username first, so we know which player in the file is them."); const f = $("#op-user"); if (f) f.focus(); return; }
+    const text = (await Promise.all(files.map((f) => f.text()))).join("\n\n");
+    inp.value = "";
+    oppScout(site, u, 0, text);
+  }
+
+  function opAction(a, el) {
+    const id = curOppId(), o = id ? oppOf(id) : null, C = id ? OPC.get(id) : null;
+    if (a === "op-site") { OP_SITE = el.dataset.v; renderOppList(); }
+    else if (a === "op-go") oppScout(OP_SITE || gmSite(), $("#op-user").value, +$("#op-n").value || 200);
+    else if (a === "op-del") {
+      const x = oppOf(el.dataset.id); if (!x) return;
+      confirmBox(`Remove ${oName(x)}? Their downloaded games and Stockfish results are deleted from this browser. Prep courses you built stay in Openings.`, () => {
+        if (JOB && JOB.kind === "opp" && JOB.oid === x.id) { cancelJob(); jobUi(); }
+        IDB.del("opp:" + x.id); IDB.del("oppev:" + x.id); OPC.delete(x.id);
+        state.opps = (state.opps || []).filter((y) => y.id !== x.id); touch();
+        toast(`Removed ${oName(x)}.`);
+        if (route === "opponents") renderOpponents(); else go("opponents");
+      }, "Remove");
+    }
+    else if (a === "op-refresh" && o) oppScout(o.site, o.user, o.want || 200);
+    else if (a === "op-tab") { OPV.tab = el.dataset.t; renderOpponents(); fitBoards(); }
+    else if (a === "op-speed") { OPV.speed = el.dataset.v; OPV.xp.path = []; renderOpponents(); }
+    else if (a === "op-eng" && id) oppAnalyse(id, { limit: +el.dataset.n || 0 });
+    else if (a === "op-stop") { if (JOB && JOB.kind === "opp") { cancelJob(); jobUi(); } oppEngBar(); toast("Paused. Press the button again to carry on."); resumeJob(); }
+    else if (a === "op-line") { OPV.tab = "openings"; OPV.xp = { color: el.dataset.c === "b" ? "b" : "w", path: el.dataset.s.split(" ") }; renderOpponents(); fitBoards(); requestAnimationFrame(() => { const b = $("#oboard"); if (b) b.closest(".panel").scrollIntoView({ block: "start", behavior: motionOK() ? "smooth" : "auto" }); }); }
+    else if (a === "op-xp-col") { OPV.xp = { color: el.dataset.v, path: [] }; opXpRender(); }
+    else if (a === "op-xp-go") { OPV.xp.path.push(el.dataset.s); opXpRender(); }
+    else if (a === "op-xp-back") { OPV.xp.path.pop(); opXpRender(); }
+    else if (a === "op-xp-reset") { OPV.xp.path = []; opXpRender(); }
+    else if (a === "op-xp-analyse") openAnalysis({ sans: OPV.xp.path.slice(), ply: OPV.xp.path.length, orient: OPV.xp.color === "w" ? "b" : "w" });
+    else if (a === "op-game" && C) {
+      const g = C.an.games.find((x) => gidOf(x) === el.dataset.g); if (!g) return;
+      const k = +el.dataset.k, s = C.ev[gidOf(g)], w = s && (s.worst || []).find((x) => x.k === k);
+      openAnalysis({ sans: g.sans, ply: k, orient: g.color === "w" ? "b" : "w", note: `${oName(o)} against ${g.color === "w" ? g.black : g.white}: they played ${mvLabel(g.sans, k)} here${w ? `, a ${(RVW.LABEL[w.cls] || w.cls).toLowerCase()}${w.best ? `; ${w.best} was better` : ""}` : ""}.` });
+    }
+    else if (a === "op-h2h" && C) {
+      const pool2 = C.an.games.concat(lastAnalysis ? lastAnalysis.an.games : []), g = pool2.find((x) => gidOf(x) === el.dataset.g); if (!g) return;
+      const meta = metaFromImport(g); meta.me = el.dataset.me === "b" ? "b" : "w"; openReview(meta);
+    }
+    else if (a === "op-prep" && id) oppPrep(id, el.dataset.side === "b" ? "b" : "w");
+    else if (a === "op-sheet") { OPV.sheet = true; renderOpponents(); window.scrollTo(0, 0); }
+    else if (a === "op-sheet-close") { OPV.sheet = false; document.documentElement.classList.remove("op-printing"); renderOpponents(); }
+    else if (a === "op-print") opPrint();
+    else if (a === "op-copy" && o && C) copyText(opSheetText(o, oppStats(C, OPV.speed || oppSpeed(C))), "Prep sheet");
+    else return false;
+    return true;
+  }
+
   /* ------------------------------------------------------------ rendering */
   let route = "today", lastAnalysis = null, lastScreen = "";
-  const views = ["today", "courses", "gambits", "practice", "games", "review", "puzzles", "analysis", "progress", "prefs", "quiz"];
+  const views = ["today", "courses", "gambits", "practice", "games", "review", "opponents", "puzzles", "analysis", "progress", "prefs", "quiz"];
   function go(r) { if (location.hash !== "#" + r) { location.hash = r; } else render(); }
   // the nav has five places; every screen belongs to one of them
-  const SECTION = { today: "today", courses: "courses", gambits: "courses", course: "courses", quiz: "courses", practice: "courses", games: "games", review: "games", puzzles: "puzzles", analysis: "analysis", prefs: "prefs" };
+  const SECTION = { today: "today", courses: "courses", gambits: "courses", course: "courses", quiz: "courses", practice: "courses", games: "games", review: "games", opponents: "opponents", puzzles: "puzzles", analysis: "analysis", prefs: "prefs" };
   let jumpTo = null;
   function readRoute() {
     let h = (location.hash || "").slice(1);
     if (h === "progress") { h = "today"; jumpTo = "#progress"; }           // old links
     if (h === "review" && !RV) h = "games";                                  // the review list now lives in My games
-    route = h && (views.includes(h) || h.startsWith("course-")) ? h : "today";
+    route = h && (views.includes(h) || h.startsWith("course-") || h.startsWith("opp-")) ? h : "today";
     if ("#" + route !== location.hash && location.hash) { try { history.replaceState(null, "", "#" + route); } catch (e) { /* sandboxed */ } }
   }
   window.addEventListener("hashchange", () => { readRoute(); render(); });
@@ -3123,7 +3936,7 @@
     applyLook();
     if (route !== "puzzles" && PZ && PZ.finished) PZ = null;
     if (route !== "puzzles" && LP) { if (LP.mode === "rush" && !LP.over) lpEnd("Run ended"); clearInterval(LP.timer); LP = null; }
-    const name = route.startsWith("course-") ? "course" : route;
+    const name = route.startsWith("course-") ? "course" : route.startsWith("opp-") ? "opponents" : route;
     const sec = SECTION[name] || "today";
     $$(".nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#" + sec ? "page" : "false"));
     $$(".view").forEach((v) => (v.hidden = true));
@@ -3132,7 +3945,7 @@
     if (screen !== lastScreen) { lastScreen = screen; window.scrollTo(0, 0); }
     const v = $("#v-" + name); if (v) v.hidden = false;
     if (v && entering && motionOK()) { v.classList.remove("ds-enter"); void v.offsetWidth; v.classList.add("ds-enter"); clearTimeout(v._ds); v._ds = setTimeout(() => v.classList.remove("ds-enter"), 700); }
-    ({ today: renderToday, courses: renderCourses, gambits: renderGambits, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
+    ({ today: renderToday, courses: renderCourses, gambits: renderGambits, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, opponents: renderOpponents, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
     fitBoards();
     if (jumpTo) { const el = $(jumpTo); jumpTo = null; if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" })); }
@@ -3195,6 +4008,7 @@
     { tint: "t-mint", t: "Learn your openings", d: "Pick a course for White and one for Black, or search any opening and a course is built from the Lichess database. Each move comes back just before you'd forget it.", href: "#courses", go: "Browse openings", done: () => enabledCourses().length > 0 },
     { tint: "t-sky", t: "Bring your games", d: "Type your Chess.com or Lichess username. Stockfish checks every move (accuracy, blunders, brilliant moves) and shows when and how you play best.", href: "#games", go: "Get my games", done: () => !!lastAnalysis },
     { tint: "t-peach", t: "Train on your mistakes", d: "Your blunders and missed wins come back as puzzles, next to rated Lichess puzzles, themes and Puzzle Rush.", href: "#puzzles", go: "Solve puzzles", done: () => (state.puz.n || 0) > 0 || allPuzzles().some((x) => (state.puz.it[x.id] || {}).n) },
+    { tint: "t-lemon", t: "Scout an opponent", d: "Type the username of someone you'll play. You get their favourite openings, habits and typical mistakes, a simple plan to beat them, and a prep course to practise.", href: "#opponents", go: "Scout a player", done: () => (state.opps || []).length > 0 },
     { tint: "t-lav", t: "Explore any position", d: "An analysis board with Stockfish lines and threats. Paste a FEN or PGN, or play the computer at ten levels and review the game.", href: "#analysis", go: "Open the board", done: () => false },
   ];
   function renderTour() {
@@ -3475,6 +4289,7 @@
     c.lines = named.map((x) => ({ name: x.nm, side, pgn: E.numbered(x.sq) }));
     c.blurb = `Built from the Lichess opening database: ${seqs.length} line${seqs.length === 1 ? "" : "s"} with one move for you in every position (${mineN.size} to learn) and the opponent's main replies. ` +
       (done ? `Named theory, continued with ${how || "Stockfish's choices"} so every line ends on your move.` : "Your answers past the named theory are being filled in.");
+    if (c.pblurb) c.blurb = `${c.pblurb} ${seqs.length} line${seqs.length === 1 ? "" : "s"}, ${mineN.size} moves to learn. ` + (done ? `Each line is continued with ${how || "Stockfish's choices"} so it ends on your move.` : "Your answers past their games are being filled in.");
   }
 
   /* ------------------------------------------------------------ finishing database courses */
@@ -4182,6 +4997,7 @@
     }
     const el = e.target.closest("[data-act]"); if (!el) return;
     const a = el.dataset.act;
+    if (a.startsWith("op-") && opAction(a, el)) return;
     if (a === "daily") startDaily();
     else if (a === "more-new") { const ids = newIds(null, 5); if (ids.length) startSession("daily", ids, "Extra new moves"); }
     else if (a === "skip") { const m = $("main"); m.tabIndex = -1; m.focus(); }
@@ -4289,6 +5105,7 @@
     else if (a === "gm-tab") { GT = el.dataset.t; renderGames(); fitBoards(); }
     else if (a === "all-pause") pauseAll();
     else if (a === "rv-recheck") analyseAll({ recheck: true });
+    else if (a === "job-pill" && JOB && JOB.kind === "opp") go("opp-" + JOB.oid);
     else if (a === "job-pill") { const sv = jobSaved(); if (!JOB && sv && sv.paused) { analyseAll({ resume: true }); } RV = null; go("games"); }
     else if (a === "rv-strength") { state.settings.reviewStrength = el.dataset.s; touch(); renderRvScan(); }
     else if (a === "rv-filter") { rvFilter = el.dataset.f; renderRvHub(); }
@@ -4519,6 +5336,10 @@
     PB = new BoardView($("#pboard"), (m) => onPuzzleMove(m));
     LB = new BoardView($("#lboard"), (m) => lpMove(m));
     XB = new BoardView($("#xboard"), (m) => expMove(m));
+    OB = new BoardView($("#oboard"), (m) => opXpMove(m));
+    $("#op-user").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); opAction("op-go", e.target); } });
+    $("#op-note").addEventListener("input", (e) => { const o = oppOf(curOppId()); if (!o) return; o.note = e.target.value.slice(0, 4000); clearTimeout(OP_NOTE_T); OP_NOTE_T = setTimeout(touch, 600); });
+    document.addEventListener("change", (e) => { if (e.target.matches && e.target.matches("input[data-op-file]")) oppFromFiles(e.target); });
     BV.attachNav($("#p-nav")); PB.attachNav($("#pz-nav")); LB.attachNav($("#lp-nav"));
     // looking back through the moves holds off the automatic jump to the next card or puzzle
     BV.onNav = () => { if (S && S.kind !== "line") clearTimeout(S.auto); };
@@ -4565,7 +5386,8 @@
       puzzles: { all: allPuzzles, start: startPuzzles, session: () => PZ, themeStats, lp: () => LP, lpStart, rushStart, weakThemes, liToPuzzle },
       boards: () => ({ BV, PB, LB, AB, RB, CB }), sound: SND,
       openings: { load: loadOdb, odb: () => ODB, search: odbSearch, build: buildDbCourse, recs: refreshRecs, recItems, level: myLevel, eloRecs, explorerAt, groupFor, toLichess },
-      engine: { on: engOn, set: engSet, cache: () => ENGC } };
+      engine: { on: engOn, set: engSet, cache: () => ENGC },
+      opp: { view: () => OPV, cache: () => OPC, stats: oppStats, advice: oppAdvice, load: oppLoad, analyse: oppAnalyse, prep: oppPrep } };
   }
   boot();
 }
