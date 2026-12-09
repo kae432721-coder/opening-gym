@@ -15,6 +15,7 @@
   const cuParse = (t) => { const m = /^([+\-\u2212]?)(\d[\d,]*(?:\.\d+)?)(%?)(\/\d+)?$/.exec((t || "").trim()); return m ? { sign: m[1], n: parseFloat(m[2].replace(/,/g, "")), dec: (m[2].split(".")[1] || "").length, comma: m[2].includes(","), pct: m[3], tail: m[4] || "" } : null; };
   const cuFmt = (v, f) => { let x = v.toFixed(f.dec); if (f.comma) x = Number(x).toLocaleString("en-US", { minimumFractionDigits: f.dec, maximumFractionDigits: f.dec }); return f.sign + x + f.pct + f.tail; };
   function countUps() {
+    if (document.documentElement.classList.contains("booting")) return;
     const view = $$(".view").find((v) => !v.hidden); if (!view) return;
     $$(CU_SEL, view).forEach((el, i) => {
       if (el._cu) return;
@@ -3176,8 +3177,9 @@
       h.innerHTML = words.map((w, i) => `<span class="w" style="--i:${i}">${esc(w)}</span>${/[.!?]$/.test(w) && i < words.length - 1 ? "<br>" : ""}`).join(" ");
       h.dataset.split = "1"; box.style.setProperty("--n", words.length);
     }
-    if (!introPlayed && motionOK()) { introPlayed = true; box.classList.add("play"); setTimeout(() => box.classList.remove("play"), 2600); }
-    else introPlayed = true;
+    const booting = document.documentElement.classList.contains("booting");
+    if (!introPlayed && motionOK() && !booting) { introPlayed = true; box.classList.add("play"); setTimeout(() => box.classList.remove("play"), 2600); }
+    else if (!booting) introPlayed = true;
     // the one thing to do next
     const left = lastAnalysis ? unreviewed().length : 0;
     const main = !nCourses ? `<a class="btn" href="#courses">Choose your openings</a>`
@@ -3202,7 +3204,7 @@
     if (!on) return;
     const st = TOUR.map((x) => x.done()), next = st.findIndex((d, i) => !d && i < 3);
     $("#t-tour-n").textContent = st.slice(0, 3).every(Boolean) ? "You've done the first three. Nice." : `${st.filter(Boolean).length} of 3 done`;
-    const list = $("#t-steps"), anim = motionOK() && !tourSeen;
+    const list = $("#t-steps"), anim = motionOK() && !tourSeen && !document.documentElement.classList.contains("booting");
     list.classList.toggle("rv", anim);
     list.innerHTML = TOUR.map((x, i) => `<li class="${x.tint}${st[i] ? " done" : ""}${!anim ? " in" : ""}" style="--i:${i}"><div class="st-top"><span class="st-n" aria-hidden="true">${st[i] ? "&#10003;" : i + 1}</span><h3>${esc(x.t)}</h3></div><p>${esc(x.d)}</p><div class="row">${st[i] ? `<span class="st-done">Done</span><a class="btn ghost sm" href="${x.href}">Open</a>` : `<a class="btn ${i === next ? "" : "ghost "}sm" href="${x.href}">${esc(x.go)}</a>`}</div></li>`).join("");
     if (!anim) return;
@@ -4524,7 +4526,8 @@
     window.addEventListener("resize", fitBoards);
     if (window.ResizeObserver) new ResizeObserver(fitBoards).observe($("main"));
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBoards);
-    BIG = (async () => { await loadReviews(); upgradeReviews(); syncMistakes(); render(); await restoreImport(); resumeJob();
+    let bootDone; const contentReady = new Promise((r) => (bootDone = r));
+    BIG = (async () => { try { await loadReviews(); upgradeReviews(); syncMistakes(); await restoreImport(); } finally { bootDone(); } render(); resumeJob();
       // database courses whose answers weren't filled in before the page closed
       const todo = (state.custom || []).filter((c) => c.raw).map((c) => c.id);
       if (todo.length) { await loadOdb(); todo.forEach(finishCourse); }
@@ -4546,6 +4549,12 @@
     render();
     liFinish();
     connectAccount();
+    // show the page once your saved games and the fonts are in (at most 1.5 s), then play the intro
+    const fontsReady = document.fonts && document.fonts.load ? Promise.all(["400 16px Inter", "600 16px Inter", "700 48px Inter"].map((f) => document.fonts.load(f).catch(() => null))).then(() => document.fonts.ready) : Promise.resolve();
+    Promise.race([Promise.all([contentReady, fontsReady]), new Promise((r) => setTimeout(r, 1500))]).then(() => {
+      render();
+      requestAnimationFrame(() => { document.documentElement.classList.remove("booting"); if (route === "today") { introPlayed = false; tourSeen = false; renderIntro(dueIds().length + Math.min(newLeft(), newIds(null, 999).length), enabledCourses().length); } fitBoards(); });
+    });
     const cl = window.claude;
     if (cl && cl.use) {
       cl.use("sample").then((s) => { SAMPLE = s || null; if (SAMPLE && route === "practice") renderPractice(); }).catch(() => {});

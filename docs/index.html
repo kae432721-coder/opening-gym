@@ -34,12 +34,16 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-
 h1,h2,h3,h4{line-height:1.2;margin:0 0 .4em;text-wrap:balance;color:var(--ink-strong)}h2{font-size:clamp(26px,3.4vw,36px);font-weight:600;letter-spacing:-.022em}h3{font-size:19px;font-weight:600;letter-spacing:-.012em}h4{font-size:15.5px;font-weight:600;margin-top:1em}
 a{color:var(--green);text-underline-offset:.18em;text-decoration-thickness:from-font}p{margin:.35em 0;text-wrap:pretty}.small{font-size:14px;color:var(--mute)}.big{font-size:44px;font-weight:700;letter-spacing:-.03em;margin:.1em 0;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
+/* first paint: wait for your saved data and fonts so the page doesn't jump from a blank start to your real one */
+html.booting main,html.booting footer.foot,html.booting .top>*{opacity:0}
+html.booting main{animation:boot-show 0s 3s forwards}@keyframes boot-show{to{opacity:1}}
+main,footer.foot,.top>*{transition:opacity .18s ease-out}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body data-board="green">
-<script>try{const L=JSON.parse(localStorage.getItem("og-look")||"{}");if(L.ui)document.documentElement.dataset.ui=L.ui;if(L.mode==="light"||L.mode==="dark")document.documentElement.dataset.theme=L.mode;if(L.motion===false)document.documentElement.dataset.motion="off";}catch(e){}</script>
+<script>document.documentElement.classList.add("booting");try{const L=JSON.parse(localStorage.getItem("og-look")||"{}");if(L.ui)document.documentElement.dataset.ui=L.ui;if(L.mode==="light"||L.mode==="dark")document.documentElement.dataset.theme=L.mode;if(L.motion===false)document.documentElement.dataset.motion="off";}catch(e){}</script>
 
 <style>
 .top{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px max(4vw,14px);background:var(--bar);color:#fff}
@@ -1076,11 +1080,11 @@ input[type=file]{max-width:100%}
 <div id="promo" hidden></div>
 <div id="confirm" class="modal" hidden><div role="alertdialog" aria-modal="true" aria-labelledby="confirm-t"><p id="confirm-t"></p><div class="row"><button class="btn danger" id="confirm-yes">Yes, go ahead</button><button class="btn ghost" id="confirm-no">Cancel</button></div></div></div>
 
-<script src="engine.js?v=20261209c"></script>
-<script src="names.js?v=20261209c"></script>
-<script src="courses.js?v=20261209c"></script>
-<script src="gambits.js?v=20261209c"></script>
-<script src="review.js?v=20261209c"></script>
-<script src="app.js?v=20261209c"></script>
+<script src="engine.js?v=20261209d"></script>
+<script src="names.js?v=20261209d"></script>
+<script src="courses.js?v=20261209d"></script>
+<script src="gambits.js?v=20261209d"></script>
+<script src="review.js?v=20261209d"></script>
+<script src="app.js?v=20261209d"></script>
 </body>
 </html>
