@@ -6,6 +6,56 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  /* ---- subtle motion: in the spirit of React Bits (reactbits.dev) CountUp / SpotlightCard / ClickSpark,
+     written from scratch for this page. Off with Settings > Look > Motion, or the device's reduce-motion setting. */
+  const RM = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  const motionOK = () => !RM.matches && document.documentElement.dataset.motion !== "off";
+  const CU = new Map();                    // last value shown in each counter, so only changes animate
+  const CU_SEL = ".kpi b, .hero .nums b, p.big";
+  const cuParse = (t) => { const m = /^([+\-\u2212]?)(\d[\d,]*(?:\.\d+)?)(%?)(\/\d+)?$/.exec((t || "").trim()); return m ? { sign: m[1], n: parseFloat(m[2].replace(/,/g, "")), dec: (m[2].split(".")[1] || "").length, comma: m[2].includes(","), pct: m[3], tail: m[4] || "" } : null; };
+  const cuFmt = (v, f) => { let x = v.toFixed(f.dec); if (f.comma) x = Number(x).toLocaleString("en-US", { minimumFractionDigits: f.dec, maximumFractionDigits: f.dec }); return f.sign + x + f.pct + f.tail; };
+  function countUps() {
+    const view = $$(".view").find((v) => !v.hidden); if (!view) return;
+    $$(CU_SEL, view).forEach((el, i) => {
+      if (el._cu) return;
+      const text = el.textContent, host = el.closest("[id]"), key = (host ? host.id : "") + ":" + i + ":" + (el.nextElementSibling ? el.nextElementSibling.textContent : "");
+      const prev = CU.get(key); CU.set(key, text);
+      if (prev === text) return;
+      const to = cuParse(text); if (!to || !motionOK()) return;
+      const from = prev != null && cuParse(prev) && cuParse(prev).tail === to.tail ? cuParse(prev).n : 0;
+      if (from === to.n) return;
+      const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
+      const t0 = performance.now(), dur = Math.abs(to.n - from) < 3 ? 380 : 750;
+      el._cu = true; el.textContent = cuFmt(from, to);
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / dur), e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
+        if (!el.isConnected) return;
+        el.textContent = k === 1 ? text : cuFmt(from + (to.n - from) * e, to);
+        if (k < 1) requestAnimationFrame(step); else el._cu = false;
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  let cuRaf = 0;
+  new MutationObserver(() => { cancelAnimationFrame(cuRaf); cuRaf = requestAnimationFrame(countUps); }).observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
+  // card glow follows the pointer (CSS draws it; this only reports where the pointer is)
+  let spotEl = null, spotRaf = 0, spotXY = null;
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const c = e.target.closest && e.target.closest(".grid>.card, .rec>.card, .gcard, .kpi>div"); if (!c) return;
+    spotEl = c; spotXY = [e.clientX, e.clientY];
+    if (!spotRaf) spotRaf = requestAnimationFrame(() => { spotRaf = 0; const r = spotEl.getBoundingClientRect(); spotEl.style.setProperty("--mx", (spotXY[0] - r.left).toFixed(0) + "px"); spotEl.style.setProperty("--my", (spotXY[1] - r.top).toFixed(0) + "px"); });
+  }, { passive: true });
+  // a small burst of sparks on the square a correct move landed on
+  function spark(board) {
+    if (!motionOK() || !board) return;
+    const sqs = $$(".sq.last", board), to = sqs.find((q) => q.querySelector(".pc")) || sqs[0]; if (!to) return;
+    const br = board.getBoundingClientRect(), r = to.getBoundingClientRect(), s = r.width;
+    const el = document.createElement("span"); el.className = "spark"; el.setAttribute("aria-hidden", "true");
+    el.style.cssText = `left:${r.left - br.left}px;top:${r.top - br.top}px;width:${s}px;height:${s}px;--s:${s}px;--w:${Math.max(2, Math.round(s / 18))}px`;
+    el.innerHTML = Array.from({ length: 8 }, (_, i) => `<i style="--a:${i * 45 + 22.5}deg"><b></b></i>`).join("");
+    board.appendChild(el); setTimeout(() => el.remove(), 520);
+  }
   // piece markup: an SVG piece drawn by CSS class (wK, bQ, ...)
   const pcCls = (p) => (p === p.toUpperCase() ? "w" : "b") + p.toUpperCase();
   const pcHtml = (p) => `<b class="pc ${pcCls(p)}"></b>`;
@@ -146,7 +196,7 @@
   /* ------------------------------------------------------------ state + storage */
   const LS_KEY = "opening-gym-v1";
   const DEFAULT = () => ({ v: 1, cards: {}, days: {}, enabled: {}, custom: [], quiz: {}, profile: null,
-    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", ui: "forest", mode: "auto", reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
+    settings: { goal: 20, newPerDay: 8, autoNext: true, coords: true, theme: "green", ui: "forest", mode: "auto", motion: true, reviewStrength: "standard", sound: true, site: "chesscom", users: {} },
     puz: { r: null, n: 0, hist: [], it: {}, th: {}, fame: {}, vf: {}, x: {} }, updated: 0 });
   let state = DEFAULT();
   let store = { mode: "local", db: null, ref: null, saving: false, again: false, timer: null };
@@ -478,7 +528,7 @@
       box.hidden = false;
       box.onclick = (e) => { const bt = e.target.closest("button"); if (!bt) return; box.hidden = true; this.onMove(cands.find((m) => m[2] === bt.dataset.p)); };
     }
-    flash(kind) { this.el.classList.remove("ok", "no"); void this.el.offsetWidth; this.el.classList.add(kind); }
+    flash(kind) { this.el.classList.remove("ok", "no"); void this.el.offsetWidth; this.el.classList.add(kind); if (kind === "ok") requestAnimationFrame(() => spark(this.el)); }
   }
 
   /* ------------------------------------------------------------ practice sessions */
@@ -3032,9 +3082,13 @@
   // colour theme and light/dark mode; remembered in this browser too so the next load starts in the right colours
   function applyLook() {
     const st = state.settings, root = document.documentElement, ui = st.ui || "forest", mode = st.mode || "auto";
+    const look = ui + "/" + mode;
+    if (applyLook.last && applyLook.last !== look) { root.classList.add("ds-notr"); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("ds-notr"))); }
+    applyLook.last = look;
     if (root.dataset.ui !== ui) root.dataset.ui = ui;
     if (mode === "light" || mode === "dark") root.dataset.theme = mode; else delete root.dataset.theme;
-    try { localStorage.setItem("og-look", JSON.stringify({ ui, mode })); } catch (e) { /* private mode */ }
+    root.dataset.motion = st.motion === false ? "off" : "on";
+    try { localStorage.setItem("og-look", JSON.stringify({ ui, mode, motion: st.motion !== false })); } catch (e) { /* private mode */ }
     const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = getComputedStyle(root).getPropertyValue("--g2").trim() || "#2d5c46";
   }
   function render() {
@@ -3047,8 +3101,10 @@
     $$(".nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#" + sec ? "page" : "false"));
     $$(".view").forEach((v) => (v.hidden = true));
     const screen = name === "review" ? "review:" + !!RV : name === "puzzles" ? "puzzles:" + !!(LP || (PZ && (PZ.cur || PZ.finished))) : route;
+    const entering = screen !== lastScreen && lastScreen !== "";
     if (screen !== lastScreen) { lastScreen = screen; window.scrollTo(0, 0); }
     const v = $("#v-" + name); if (v) v.hidden = false;
+    if (v && entering && motionOK()) { v.classList.remove("ds-enter"); void v.offsetWidth; v.classList.add("ds-enter"); clearTimeout(v._ds); v._ds = setTimeout(() => v.classList.remove("ds-enter"), 700); }
     ({ today: renderToday, courses: renderCourses, gambits: renderGambits, course: renderCourse, practice: renderPractice, games: renderGames, review: renderReview, puzzles: renderPuzzles, analysis: renderAnalysis, progress: renderProgress, prefs: renderPrefs, quiz: renderQuiz })[name]();
     renderTop();
     fitBoards();
@@ -3957,7 +4013,7 @@
 
   function renderPrefs() {
     const st = state.settings;
-    $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false; $("#s-vol").value = st.vol != null ? st.vol : 0.8; $("#s-vol").disabled = st.sound === false;
+    $("#s-goal").value = st.goal; $("#s-new").value = st.newPerDay; $("#s-auto").checked = st.autoNext; $("#s-coords").checked = st.coords; $("#s-sound").checked = st.sound !== false; $("#s-motion").checked = st.motion !== false; $("#s-vol").value = st.vol != null ? st.vol : 0.8; $("#s-vol").disabled = st.sound === false;
     $$("#s-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === st.theme));
     $$("#s-ui button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === (st.ui || "forest")));
     $$("#s-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === (st.mode || "auto")));
@@ -4273,6 +4329,7 @@
     $("#rush-theme").addEventListener("change", (e) => { rushTheme = e.target.value; renderPzHub(); });
     $("#s-sound").addEventListener("change", (e) => { state.settings.sound = e.target.checked; $("#s-vol").disabled = !e.target.checked; touch(); if (e.target.checked) SND.play("move"); });
     $("#s-vol").addEventListener("input", (e) => { state.settings.vol = +e.target.value; });
+    $("#s-motion").addEventListener("change", (e) => { state.settings.motion = e.target.checked; touch(); applyLook(); });
     $("#s-vol").addEventListener("change", () => { touch(); SND.play("capture"); });
     $("#s-import").addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (!f) return;
