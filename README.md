@@ -20,7 +20,7 @@ The top bar has five sections and a settings gear. Every feature lives in exactl
 | **My games** | Get your games by username, analyse them with Stockfish, then six tabs: Overview, Games, Best games, Patterns, Mistakes, Opening tree. |
 | **Puzzles** | Rated Lichess puzzles by theme, Puzzle Rush, puzzles from your own games. |
 | **Analysis** | Free board with engine help, play Stockfish at 10 levels, load FEN or PGN. |
-| **Settings** (gear) | Colour theme (nine handpicked gradients: Forest, Ocean, Lagoon, Royal, Aurora, Berry, Sunset, Walnut, Graphite) and light, dark or match-your-device mode; daily goal, board and sound, engine help per board, Lichess connection, backup and restore. |
+| **Settings** (gear) | Colour theme (nine handpicked gradients: Forest, Ocean, Lagoon, Royal, Aurora, Berry, Sunset, Walnut, Graphite), light, dark or match-your-device mode, and a Motion switch; daily goal, board and sound, engine help per board, Lichess connection, backup and restore. |
 
 ### Gambits
 
@@ -69,6 +69,10 @@ Small "Engine" buttons sit beside the analysis board, the game review and the co
 ### Analysis
 
 Move pieces for either side, step back and branch, take back, flip, opening name, engine help, copy PGN or FEN, load a FEN or PGN. **Play the computer** at levels 1-10 as White, Black or random, resign or take back, then review the game in one click.
+
+### Look and motion
+
+Calm, document-like pages: Inter type, warm off-white surfaces with 1px hairline borders, 8px buttons and inputs, 12px cards, quiet shadows and tabular numbers. Dark mode has its own warm greys (no pure black, off-white text) rather than an inverted light theme, and every theme tints the neutrals faintly toward its colour; text contrast is checked for each theme in both modes. Motion is subtle: numbers count up when they change, cards glow softly under the mouse, sections fade in when you switch screens, and a correct move sends a small spark from its square. It all switches off with **Settings → Look → Motion**, or automatically when your device asks for reduced motion. The effects follow ideas from React Bits (CountUp, SpotlightCard, AnimatedContent, ClickSpark) and the interface details collected on interfaces.dev, written from scratch in plain CSS and JavaScript.
 
 ### Boards
 
